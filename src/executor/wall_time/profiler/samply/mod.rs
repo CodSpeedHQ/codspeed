@@ -23,7 +23,6 @@ use std::path::Path;
 use std::path::PathBuf;
 
 use super::NO_BENCHMARKS_DETECTED_WARNING;
-use super::SAMPLING_RATE_HZ;
 use super::WALLTIME_METADATA_CURRENT_VERSION;
 
 const SAMPLY_OUTPUT_FILE_NAME: &str = "samply-profile.json.gz";
@@ -58,6 +57,15 @@ impl SamplyProfiler {
 
 #[async_trait(?Send)]
 impl Profiler for SamplyProfiler {
+    #[cfg(target_os = "linux")]
+    fn kernel_sampling_rate(&self, requested: u32) -> u32 {
+        use std::time::Duration;
+
+        // Samply rounds to whole nanoseconds before converting back to Hz for perf_event_open.
+        let interval = Duration::from_secs_f64(1.0 / f64::from(requested));
+        (Duration::from_secs(1).as_nanos() / interval.as_nanos()) as u32
+    }
+
     async fn setup(
         &self,
         _system_info: &SystemInfo,
@@ -101,7 +109,7 @@ impl Profiler for SamplyProfiler {
             "--no-open".into(),
             "--save-only".into(),
             "--rate".into(),
-            SAMPLING_RATE_HZ.to_string().into(),
+            config.walltime_sampling_rate_hz.to_string().into(),
             "-o".into(),
             output_path.clone().into(),
         ];

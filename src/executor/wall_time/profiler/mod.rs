@@ -10,10 +10,6 @@ mod unwinding;
 
 const WALLTIME_METADATA_CURRENT_VERSION: u64 = 1;
 
-/// Sampling rate (Hz) shared by all walltime profilers. A prime number to
-/// avoid synchronization with periodic tasks.
-pub(super) const SAMPLING_RATE_HZ: u32 = 997;
-
 /// Warning shown when walltime profiling ran but no benchmarks were detected.
 pub(super) const NO_BENCHMARKS_DETECTED_WARNING: &str = "Walltime profiling is enabled, but failed to detect benchmarks. \
      If you wish to disable this warning, set CODSPEED_PROFILER_ENABLED=false";
@@ -29,6 +25,11 @@ use std::path::Path;
 
 #[async_trait(?Send)]
 pub trait Profiler {
+    #[cfg(target_os = "linux")]
+    fn kernel_sampling_rate(&self, requested: u32) -> u32 {
+        requested
+    }
+
     fn tool_status(&self) -> Option<ToolStatus> {
         None
     }
