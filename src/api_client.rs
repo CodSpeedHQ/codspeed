@@ -171,8 +171,14 @@ where
 nest! {
     #[derive(Debug, Deserialize, Serialize)]*
     #[serde(rename_all = "camelCase")]*
-    pub struct BenchmarkIssues {
-        pub callgraph_generation_failure: Option<String>,
+    pub struct ResultIssue {
+        pub id: String,
+    }
+}
+
+impl ResultIssue {
+    pub fn is_callgraph_generation_failure(&self) -> bool {
+        self.id == "CallgraphGenerationFailure"
     }
 }
 
@@ -189,7 +195,7 @@ nest! {
                 pub name: String,
                 pub executor: ExecutorName,
             },
-            pub issues: Option<BenchmarkIssues>,
+            pub result_issues: Vec<ResultIssue>,
             pub valgrind: Option<pub struct ValgrindResult {
                 pub time_distribution: Option<pub struct TimeDistribution {
                     pub ir: f64,
@@ -288,7 +294,7 @@ nest! {
             pub executor: ExecutorName,
         },
         pub result: Option<pub struct CompareRunsBenchmarkResultDetail {
-            pub issues: Option<BenchmarkIssues>,
+            pub result_issues: Vec<ResultIssue>,
         }>,
     }
 }

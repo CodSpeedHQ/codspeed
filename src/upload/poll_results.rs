@@ -9,7 +9,7 @@ use super::benchmark_display::{
 };
 use crate::api_client::{
     CodSpeedAPIClient, CompareRunsOutcome, CompareRunsResponse, CompareRunsVars,
-    FetchLocalRunResponse, FetchLocalRunVars, RunStatus,
+    FetchLocalRunResponse, FetchLocalRunVars, ResultIssue, RunStatus,
 };
 use crate::local_logger::icons::Icon;
 use crate::local_logger::{IS_TTY, start_spinner, stop_spinner};
@@ -196,12 +196,12 @@ async fn display_single_run_results(
             .run
             .results
             .iter()
-            .filter_map(|r| {
-                r.issues
-                    .as_ref()
-                    .and_then(|i| i.callgraph_generation_failure.as_ref())
-                    .map(|_| r.benchmark.name.as_str())
+            .filter(|r| {
+                r.result_issues
+                    .iter()
+                    .any(ResultIssue::is_callgraph_generation_failure)
             })
+            .map(|r| r.benchmark.name.as_str())
             .collect();
         warn_callgraph_failures(&failed);
 
@@ -298,13 +298,14 @@ async fn display_comparison_results(
         let failed: Vec<&str> = comparison
             .result_comparisons
             .iter()
-            .filter_map(|r| {
-                r.result
-                    .as_ref()
-                    .and_then(|res| res.issues.as_ref())
-                    .and_then(|i| i.callgraph_generation_failure.as_ref())
-                    .map(|_| r.benchmark.name.as_str())
+            .filter(|r| {
+                r.result.as_ref().is_some_and(|res| {
+                    res.result_issues
+                        .iter()
+                        .any(ResultIssue::is_callgraph_generation_failure)
+                })
             })
+            .map(|r| r.benchmark.name.as_str())
             .collect();
         warn_callgraph_failures(&failed);
 

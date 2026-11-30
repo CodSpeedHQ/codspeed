@@ -18,8 +18,8 @@ query CompareRuns($owner: String!, $name: String!, $baseRunId: String!, $headRun
         category
         status
         result {
-          issues {
-            callgraphGenerationFailure
+          resultIssues {
+            id
           }
         }
       }
