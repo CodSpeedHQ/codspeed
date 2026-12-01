@@ -116,8 +116,8 @@ The runner's `release.yml` also starts on these tags, and fails at its plan step
 releasing anything.
 
 GitHub marks a new stable release as the repository's latest, the release
-`releases/latest/download/codspeed-runner-installer.sh` downloads from. After a stable
-`codspeed-xmas` release, `xmas-post-announce.yml` marks the newest runner release as latest again.
+`releases/latest/download/codspeed-runner-installer.sh` downloads from. `codspeed-xmas-release.yml`
+creates its releases with `--latest=false`, so the latest release stays the runner's.
 
 `https://xmas.codspeed.io/install.sh` and `https://xmas.codspeed.io/install.ps1` serve the installers of the newest
 `codspeed-xmas` release.
