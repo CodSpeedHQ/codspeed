@@ -11,11 +11,10 @@ macOS and Linux:
 curl -fsSL https://xmas.codspeed.io/install.sh | sh
 ```
 
-Windows (PowerShell): run the `codspeed-xmas-installer.ps1` of the newest `codspeed-xmas-v*`
-[release](https://github.com/CodSpeedHQ/codspeed/releases):
+Windows (PowerShell or cmd):
 
 ```powershell
-powershell -ExecutionPolicy Bypass -c "irm https://github.com/CodSpeedHQ/codspeed/releases/download/<TAG>/codspeed-xmas-installer.ps1 | iex"
+powershell -ExecutionPolicy Bypass -c "irm https://xmas.codspeed.io/install.ps1 | iex"
 ```
 
 `git` must be installed. The installers also add `xmas`, a shorter name for `codspeed-xmas`.
