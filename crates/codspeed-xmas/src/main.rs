@@ -19,7 +19,9 @@ enum Command {
         /// Project slugs (`monty`) or repositories (`pydantic/monty`); prompts for a selection when omitted
         projects: Vec<String>,
     },
-    /// Print the patch that `submit` would upload
+    /// List the files `submit` would send, like `git status`
+    Status,
+    /// Print the patch that `submit` would upload; `diff > changes.patch` writes it to a file
     Diff,
     /// Submit your changes to the current project
     Submit,
@@ -42,6 +44,7 @@ fn main() -> ExitCode {
         Command::Submit => commands::submit(),
         Command::Submissions => commands::submissions(),
         Command::Guide => commands::guide(),
+        Command::Status => commands::status(),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,

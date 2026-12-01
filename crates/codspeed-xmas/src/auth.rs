@@ -5,6 +5,7 @@ use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 
 use crate::api::Api;
+use crate::cody::Waiting;
 use crate::ui::{self, BLUE, BOLD, DIM, MUTED};
 
 const POLL_INTERVAL: Duration = Duration::from_secs(5);
@@ -55,7 +56,8 @@ fn provider_name(provider: &str) -> &str {
 }
 
 /// Returns a valid token, running the browser login flow when the stored one is missing or invalid.
-pub fn ensure_token(api: &Api) -> Result<String> {
+/// `purpose` completes "Sign in to …", e.g. "submit".
+pub fn ensure_token(api: &Api, purpose: &str) -> Result<String> {
     if let Some(token) = load_token()?
         && api.session(&token)?.is_some()
     {
@@ -65,36 +67,31 @@ pub fn ensure_token(api: &Api) -> Result<String> {
     let session_id = api.create_login_session()?;
     let login_url = api.login_page_url(&session_id);
     println!();
-    ui::warning(BOLD.apply_to("Sign in to CodSpeed to continue"));
+    ui::warning(format!(
+        "{}  {}",
+        BOLD.apply_to(format!("Sign in to {purpose}")),
+        DIM.apply_to("the command resumes right after")
+    ));
     println!(
         "  {} {}",
-        MUTED.apply_to("Your browser opens on:"),
+        MUTED.apply_to("Your browser opens on"),
         BLUE.apply_to(&login_url)
     );
-    println!();
     let _ = open::that(&login_url);
 
-    let spinner = ui::spinner(format!(
-        "Waiting for you in the browser  {}",
-        DIM.apply_to("ctrl+c to cancel")
-    ));
+    let waiting = Waiting::start("Waiting for you to authorize in the browser");
     let start = Instant::now();
     let token = loop {
         if start.elapsed() > LOGIN_SESSION_MAX_DURATION {
-            spinner.finish_and_clear();
             bail!("Login session expired, please try again");
         }
         std::thread::sleep(POLL_INTERVAL);
-        match api.consume_login_session(&session_id) {
-            Ok(Some(token)) => break token,
-            Ok(None) => {}
-            Err(error) => {
-                spinner.finish_and_clear();
-                return Err(error);
-            }
+        if let Some(token) = api.consume_login_session(&session_id)? {
+            break token;
         }
     };
-    spinner.finish_and_clear();
+    waiting.finish();
+    println!();
 
     let Some(user) = api.session(&token)? else {
         bail!("Login failed: CodSpeed returned an invalid token, please try again");

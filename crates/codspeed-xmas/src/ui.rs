@@ -54,11 +54,11 @@ pub fn next(command: impl Display, hint: impl Display) {
 pub fn spinner(message: impl Into<String>) -> ProgressBar {
     let style = ProgressStyle::with_template("  {spinner:.209} {msg}")
         .expect("valid spinner template")
-        .tick_chars("◜◠◝◞◡◟ ");
+        .tick_strings(&[crate::cody::SPINNER.as_slice(), &[" "]].concat());
     let spinner = ProgressBar::new_spinner()
         .with_style(style)
         .with_message(message.into());
-    spinner.enable_steady_tick(Duration::from_millis(100));
+    spinner.enable_steady_tick(Duration::from_millis(90));
     spinner
 }
 
@@ -157,6 +157,9 @@ pub fn print_files(files: &[FileStat], outside: &[&str]) {
             }
             line
         };
+        if let Some(old_path) = &file.old_path {
+            line.push_str(&format!("  {}", DIM.apply_to(format!("from {old_path}"))));
+        }
         if file.paths().any(|path| outside.contains(&path)) {
             line.push_str(&format!("  {}", RED.apply_to("✗ not allowed")));
         }

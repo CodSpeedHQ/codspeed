@@ -15,6 +15,7 @@ dialoguer = "0.12"
 dirs = "7"
 globset = "0.4"
 indicatif = "0.18"
+jiff = "0.2"
 open = "5.3"
 reqwest = { version = "0.13", default-features = false, features = ["blocking", "json", "rustls"] }
 serde = { workspace = true }

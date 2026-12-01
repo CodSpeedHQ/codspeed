@@ -24,7 +24,8 @@ powershell -ExecutionPolicy Bypass -c "irm https://xmas.codspeed.io/install.ps1 
 ```sh
 codspeed-xmas init [PROJECT]...   # download projects into ./<project> (prompts when none given)
 cd <project>
-codspeed-xmas diff                # print the patch that would be submitted
+codspeed-xmas status              # list the files that would be submitted
+codspeed-xmas diff                # print the patch that would be submitted (diff > changes.patch to save it)
 codspeed-xmas submit              # submit your changes
 codspeed-xmas submissions         # list your submissions and their status
 codspeed-xmas guide               # recall what you can change, how to run the benchmarks and submit
