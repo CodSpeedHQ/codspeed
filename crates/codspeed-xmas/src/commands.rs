@@ -32,14 +32,14 @@ pub fn init(names: Vec<String>) -> Result<()> {
             .map(|p| display_name(p).chars().count())
             .max()
             .unwrap_or(0);
+        let columns = Term::stderr().size().1 as usize;
         let items: Vec<String> = projects
             .iter()
             .map(|p| {
-                format!(
-                    "{}  {}",
-                    BLUE.for_stderr()
-                        .apply_to(format!("{:<width$}", display_name(p))),
-                    MUTED.for_stderr().apply_to(&p.description)
+                picker_item(
+                    &format!("{:<width$}", display_name(p)),
+                    &p.description,
+                    columns,
                 )
             })
             .collect();
@@ -75,6 +75,41 @@ pub fn init(names: Vec<String>) -> Result<()> {
     }
     println!();
     Ok(())
+}
+
+/// dialoguer sizes items by their byte length, escapes included, and clears one more line per terminal
+/// width an item spans on every redraw, eating the lines above the prompt. Keep the whole item within
+/// that width; the margin covers the item prefix.
+fn picker_item(name: &str, description: &str, columns: usize) -> String {
+    let max = columns.saturating_sub(4);
+    let head = format!("{}  ", BLUE.for_stderr().apply_to(name));
+    if head.len() > max {
+        return truncate_bytes(name.trim_end(), max);
+    }
+    let escapes = MUTED.for_stderr().apply_to("x").to_string().len() - 1;
+    let description = truncate_bytes(description, max.saturating_sub(head.len() + escapes));
+    if description.is_empty() {
+        return head.trim_end().to_string();
+    }
+    format!("{head}{}", MUTED.for_stderr().apply_to(description))
+}
+
+/// `text` cut to at most `max` bytes with a trailing `…`, or empty when even that does not fit.
+fn truncate_bytes(text: &str, max: usize) -> String {
+    if text.len() <= max {
+        return text.to_string();
+    }
+    let tail = "…";
+    let end = text
+        .char_indices()
+        .map(|(i, _)| i)
+        .take_while(|&i| i + tail.len() <= max)
+        .last()
+        .unwrap_or(0);
+    if end == 0 {
+        return String::new();
+    }
+    format!("{}{tail}", text[..end].trim_end())
 }
 
 /// `owner/name` when the backend knows the repository, the slug otherwise.

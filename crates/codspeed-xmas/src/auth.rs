@@ -10,6 +10,7 @@ use crate::ui::{self, BLUE, BOLD, DIM, MUTED};
 
 const POLL_INTERVAL: Duration = Duration::from_secs(5);
 const LOGIN_SESSION_MAX_DURATION: Duration = Duration::from_secs(5 * 60);
+const CODY_DELAY: Duration = Duration::from_secs(1);
 
 #[derive(Default, Serialize, Deserialize)]
 struct Config {
@@ -77,9 +78,13 @@ pub fn ensure_token(api: &Api, purpose: &str) -> Result<String> {
         MUTED.apply_to("Your browser opens on"),
         BLUE.apply_to(&login_url)
     );
-    let _ = open::that(&login_url);
 
     let waiting = Waiting::start("Waiting for you to authorize in the browser");
+    if matches!(waiting, Waiting::Drawing { .. }) {
+        // Let Cody show before the browser takes the focus
+        std::thread::sleep(CODY_DELAY);
+    }
+    let _ = open::that(&login_url);
     let start = Instant::now();
     let token = loop {
         if start.elapsed() > LOGIN_SESSION_MAX_DURATION {
