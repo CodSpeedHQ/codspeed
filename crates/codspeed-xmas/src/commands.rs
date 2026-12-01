@@ -3,6 +3,7 @@ use std::path::Path;
 
 use anyhow::{Context, Result, bail};
 use dialoguer::{Confirm, MultiSelect};
+use globset::{GlobBuilder, GlobSet, GlobSetBuilder};
 
 use crate::api::{Api, MAX_PATCH_BYTES, ProjectInfo, Submission, SubmitError};
 use crate::auth::ensure_token;
@@ -119,12 +120,76 @@ fn create_project(api: &Api, token: &str, cwd: &Path, project: &ProjectInfo) -> 
         "Private copy ready in {}",
         BOLD.apply_to(format!("./{slug}"))
     ));
+    println!();
+    print_guide(project);
+    ui::next(format!("cd {slug}"), "and make it faster");
+    Ok(())
+}
 
-    ui::next(format!("cd {slug}"), "then run the benchmarks:");
+/// What a participant needs to work on a project: what to change, how to measure it, how to submit.
+fn print_guide(project: &ProjectInfo) {
+    println!("  {}", BOLD.apply_to("You can change"));
+    for glob in &project.allowed_paths {
+        println!("    {glob}");
+    }
+    println!(
+        "  {}",
+        MUTED.apply_to("A submission that touches any other file is refused.")
+    );
+    println!();
+    println!("  {}", BOLD.apply_to("Run the benchmarks"));
     for line in project.how_to_run.lines() {
         println!("    {line}");
     }
+    println!();
+    println!("  {}", BOLD.apply_to("Submit"));
+    for (command, hint) in [
+        ("codspeed-xmas diff", "review what will be sent"),
+        ("codspeed-xmas submit", "send it to be measured on CodSpeed"),
+        ("codspeed-xmas submissions", "follow your results"),
+    ] {
+        println!("    {command:<26}  {}", DIM.apply_to(hint));
+    }
+    println!();
+    println!(
+        "  {}",
+        DIM.apply_to("codspeed-xmas guide prints this again from inside the project.")
+    );
+}
+
+pub fn guide() -> Result<()> {
+    let project = current_project()?;
+    let api = Api::new()?;
+    let token = ensure_token(&api)?;
+    let projects = api.projects(&token)?;
+    let info = project_info(&projects, &project.slug)?;
+    println!();
+    ui::header(display_name(info));
+    println!();
+    print_guide(info);
+    println!();
     Ok(())
+}
+
+fn project_info<'a>(projects: &'a [ProjectInfo], slug: &str) -> Result<&'a ProjectInfo> {
+    projects
+        .iter()
+        .find(|p| p.slug == slug)
+        .with_context(|| format!("The {slug} project is no longer available"))
+}
+
+/// Same matching as the backend's picomatch with `dot: true`: `*` stays within a path segment,
+/// `**` crosses them, dotfiles match.
+fn allowed_matcher(globs: &[String]) -> Result<GlobSet> {
+    let mut builder = GlobSetBuilder::new();
+    for glob in globs {
+        let glob = GlobBuilder::new(glob)
+            .literal_separator(true)
+            .build()
+            .with_context(|| format!("Invalid allowed path {glob}"))?;
+        builder.add(glob);
+    }
+    builder.build().context("Invalid allowed paths")
 }
 
 fn current_project() -> Result<Project> {
@@ -158,7 +223,7 @@ pub fn diff() -> Result<()> {
         DIM.apply_to(format!("against {}", short_commit(&project.base_commit)))
     );
     println!();
-    ui::print_files(&patch.files);
+    ui::print_files(&patch.files, &[]);
     println!();
     ui::print_patch(&patch.text);
     ui::next("codspeed-xmas submit", "send these changes");
@@ -173,6 +238,18 @@ pub fn submit() -> Result<()> {
         bail!("Nothing to submit: no changes against the base commit");
     }
 
+    let api = Api::new()?;
+    let token = ensure_token(&api)?;
+    let projects = api.projects(&token)?;
+    let info = project_info(&projects, &project.slug)?;
+    let allowed = allowed_matcher(&info.allowed_paths)?;
+    let outside: Vec<&str> = patch
+        .files
+        .iter()
+        .flat_map(|file| file.paths())
+        .filter(|path| !allowed.is_match(path))
+        .collect();
+
     println!();
     println!(
         "  {} {}  {}",
@@ -181,7 +258,7 @@ pub fn submit() -> Result<()> {
         DIM.apply_to(format!("against {}", short_commit(&project.base_commit)))
     );
     println!();
-    ui::print_files(&patch.files);
+    ui::print_files(&patch.files, &outside);
     println!();
     println!(
         "  {} {}",
@@ -189,6 +266,17 @@ pub fn submit() -> Result<()> {
         DIM.apply_to(format!("· {}", ui::size(patch.text.len())))
     );
     println!();
+
+    if !outside.is_empty() {
+        let noun = if outside.len() == 1 {
+            "1 file is"
+        } else {
+            &format!("{} files are", outside.len())
+        };
+        bail!(
+            "{noun} outside what you can change\nRun codspeed-xmas guide to see the files you can change.\nNothing was sent."
+        );
+    }
 
     if patch.text.len() > MAX_PATCH_BYTES {
         bail!(
@@ -211,18 +299,16 @@ pub fn submit() -> Result<()> {
         }
     }
 
-    let api = Api::new()?;
-    let token = ensure_token(&api)?;
-    let Patch { text, files, .. } = patch;
+    let Patch { text, files } = patch;
     let noun = if files.len() == 1 { "file" } else { "files" };
     let spinner = ui::spinner(format!("Uploading {} {noun}…", files.len()));
     let result = api.submit(&token, &project.slug, text.clone());
     spinner.finish_and_clear();
     let submission_id = match result {
         Ok(id) => id,
-        Err(SubmitError::ProtectedPaths(paths)) => {
+        Err(SubmitError::PathsNotAllowed(paths)) => {
             bail!(
-                "These files can't be modified: {}\nNothing was sent.",
+                "These files are outside what you can change: {}\nNothing was sent.",
                 paths.join(", ")
             )
         }
@@ -361,5 +447,31 @@ mod tests {
     fn size_message_format() {
         assert_eq!(format!("{:.1}", mb(MAX_PATCH_BYTES)), "4.0");
         assert_eq!(format!("{:.1}", mb(5 * 1024 * 1024 + 300 * 1024)), "5.3");
+    }
+
+    #[test]
+    fn allowed_paths_match_like_the_backend() {
+        let allowed = allowed_matcher(&[
+            "crates/monty/**".into(),
+            "Cargo.lock".into(),
+            "src/*.rs".into(),
+        ])
+        .unwrap();
+        for path in [
+            "crates/monty/src/lib.rs",
+            "crates/monty/.hidden/x",
+            "Cargo.lock",
+            "src/a.rs",
+        ] {
+            assert!(allowed.is_match(path), "{path} should be allowed");
+        }
+        for path in [
+            "crates/monty-bench/x.rs",
+            "sub/Cargo.lock",
+            "src/nested/a.rs",
+            ".github/ci.yml",
+        ] {
+            assert!(!allowed.is_match(path), "{path} should not be allowed");
+        }
     }
 }

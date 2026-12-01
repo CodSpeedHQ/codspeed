@@ -25,6 +25,8 @@ enum Command {
     Submit,
     /// List your submissions to the current project
     Submissions,
+    /// Recall how to work on the current project: what you can change, how to run and submit
+    Guide,
 }
 
 fn main() -> ExitCode {
@@ -39,6 +41,7 @@ fn main() -> ExitCode {
         Command::Diff => commands::diff(),
         Command::Submit => commands::submit(),
         Command::Submissions => commands::submissions(),
+        Command::Guide => commands::guide(),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
