@@ -154,6 +154,12 @@ fn print_guide(project: &ProjectInfo) {
     ] {
         println!("    {command:<26}  {}", DIM.apply_to(hint));
     }
+    println!(
+        "  {}",
+        MUTED.apply_to(
+            "Only your latest submission is measured: a new one cancels the run in progress."
+        )
+    );
     println!();
     println!(
         "  {}",
@@ -384,7 +390,11 @@ pub fn submit() -> Result<()> {
         "Submission {} received",
         BOLD.apply_to(format!("#{submission_id}"))
     ));
-    println!("  {} Queued for measurement", BLUE.apply_to("◐"));
+    println!(
+        "  {} Queued for measurement  {}",
+        BLUE.apply_to("◐"),
+        DIM.apply_to("a newer submission would cancel it")
+    );
     println!();
     println!(
         "  {}",
@@ -410,10 +420,18 @@ pub fn submissions() -> Result<()> {
         println!("  {}", MUTED.apply_to("No submissions yet"));
         ui::next("codspeed-xmas submit", "send your changes");
     } else {
+        let any_cancelled = submissions.iter().any(|s| s.status == "cancelled");
         print!(
             "{}",
             format_submissions(submissions, Timestamp::now(), &TimeZone::system())
         );
+        if any_cancelled {
+            println!();
+            println!(
+                "  {}",
+                DIM.apply_to("Cancelled: a newer submission replaced its run. Only your latest one is measured.")
+            );
+        }
     }
     println!();
     Ok(())
@@ -447,6 +465,7 @@ fn format_status(status: &str, width: usize) -> String {
         "succeeded" => ("✓", GREEN),
         "failed" => ("✗", RED),
         "pending" => ("◐", BLUE),
+        "cancelled" => ("⊘", MUTED),
         _ => ("○", MUTED),
     };
     style
@@ -518,6 +537,7 @@ mod tests {
         let table = format_submissions(
             vec![
                 submission("9", "2026-12-01T10:05:00.000Z", "succeeded"),
+                submission("8", "2026-11-30T10:05:00.000Z", "cancelled"),
                 submission("10", "2026-12-02T08:30:00.000Z", "pending"),
             ],
             now,
@@ -527,7 +547,8 @@ mod tests {
             table,
             "  #    SUBMITTED    STATUS\n  \
              #10  2 hours ago  ◐ pending    Dec 2 08:30\n  \
-             #9   1 day ago    ✓ succeeded  Dec 1 10:05\n"
+             #9   1 day ago    ✓ succeeded  Dec 1 10:05\n  \
+             #8   2 days ago   ⊘ cancelled  Nov 30 10:05\n"
         );
     }
 
