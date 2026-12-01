@@ -1,8 +1,6 @@
 use crate::binary_pins::PinnedBinary;
 use crate::{prelude::*, request_client::DOWNLOAD_CLIENT};
-use reqwest_retry::{
-    RetryDecision, RetryPolicy, Retryable, default_on_request_success, policies::ExponentialBackoff,
-};
+use reqwest_retry::{RetryDecision, RetryPolicy, policies::ExponentialBackoff};
 use std::path::Path;
 use std::time::SystemTime;
 
@@ -36,14 +34,13 @@ async fn download_file(url: &Url, path: &Path) -> Result<(), AttemptError> {
         .get(url.clone())
         .send()
         .await
-        .map_err(|e| AttemptError::Transient(anyhow!("Failed to download file: {e}")))?;
+        .map_err(|e| AttemptError::Transient(anyhow!(e)))?;
 
-    if !response.status().is_success() {
-        let error = anyhow!("Failed to download file: {}", response.status());
-        return Err(match default_on_request_success(&response) {
-            Some(Retryable::Transient) => AttemptError::Transient(error),
-            _ => AttemptError::Fatal(error),
-        });
+    // Any error status is retried: GitHub Releases answers HTTP 618 for an expired signed link,
+    // and a new request to the release URL gets a fresh one.
+    let status = response.status();
+    if !status.is_success() {
+        return Err(AttemptError::Transient(anyhow!("HTTP {status}")));
     }
 
     let content = response
@@ -108,7 +105,17 @@ async fn download_and_verify(url: &Url, expected_sha256: &str, path: &Path) -> R
                 tokio::time::sleep(wait).await;
                 n_past_retries += 1;
             }
-            RetryDecision::DoNotRetry => return Err(error),
+            RetryDecision::DoNotRetry => {
+                let hint = if url.host_str() == Some("github.com") {
+                    "\nThis file is hosted on GitHub Releases. Re-run the job, and check https://www.githubstatus.com if it keeps failing."
+                } else {
+                    ""
+                };
+                bail!(
+                    "Failed to download {url} after {} attempts: {error:#}.{hint}",
+                    n_past_retries + 1
+                );
+            }
         }
     }
 }
@@ -263,8 +270,11 @@ mod tests {
             .await
             .expect_err("persistent truncated bodies should fail the download");
 
+        let prefix = format!("Failed to download {url} after {attempts} attempts: ");
         assert!(
-            error.to_string().contains("Failed to read response"),
+            error
+                .to_string()
+                .starts_with(&(prefix + "Failed to read response")),
             "unexpected error: {error}"
         );
         assert_eq!(request_count.load(Ordering::SeqCst), attempts);
@@ -287,19 +297,20 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn does_not_retry_client_errors() {
-        let (url, request_count) = spawn_scripted_server(vec![ScriptedResponse::Status(404)]);
+    async fn retries_any_error_status_and_recovers() {
+        let (url, request_count) = spawn_scripted_server(vec![
+            ScriptedResponse::Status(618),
+            ScriptedResponse::Status(404),
+            ScriptedResponse::Body(GOOD_BODY),
+        ]);
         let file = NamedTempFile::new().unwrap();
 
-        let error = download_and_verify(&url, &sha256::digest(GOOD_BODY), file.path())
+        download_and_verify(&url, &sha256::digest(GOOD_BODY), file.path())
             .await
-            .expect_err("a 404 should fail the download");
+            .expect("download should recover from error statuses");
 
-        assert!(
-            error.to_string().contains("404"),
-            "unexpected error: {error}"
-        );
-        assert_eq!(request_count.load(Ordering::SeqCst), 1);
+        assert_eq!(std::fs::read(file.path()).unwrap(), GOOD_BODY);
+        assert_eq!(request_count.load(Ordering::SeqCst), 3);
     }
 
     #[tokio::test]
