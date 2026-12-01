@@ -1,0 +1,34 @@
+[package]
+name = "codspeed-xmas"
+version = "0.1.0-alpha.3"
+edition = "2024"
+description = "CLI for CodSpeed's xMas Performance Challenge"
+repository = "https://github.com/CodSpeedHQ/codspeed"
+publish = false
+
+[dependencies]
+anyhow = { workspace = true }
+clap = { workspace = true }
+dialoguer = "0.12"
+dirs = "7"
+indicatif = "0.18"
+open = "5.3"
+reqwest = { version = "0.13", default-features = false, features = ["blocking", "json", "rustls"] }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tempfile = { workspace = true }
+
+# Released on its own `codspeed-xmas-v<version>` tags, see CONTRIBUTING.md
+[package.metadata.dist]
+targets = [
+  "aarch64-apple-darwin",
+  "x86_64-apple-darwin",
+  "x86_64-unknown-linux-musl",
+  "aarch64-unknown-linux-musl",
+  "x86_64-pc-windows-msvc",
+]
+installers = ["shell", "powershell"]
+
+# Symlinked by the shell installer, hardlinked by the PowerShell one
+[package.metadata.dist.bin-aliases]
+codspeed-xmas = ["xmas"]
