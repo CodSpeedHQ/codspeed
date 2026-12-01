@@ -69,16 +69,26 @@ install_go_runner() {
     }
     trap cleanup_go_runner_installer RETURN
 
-    curl -fsSL "$download_url" -o "$installer_path"
-
-    local actual_sha256
-    actual_sha256=$(sha256_file "$installer_path")
-    if [ "$actual_sha256" != "$expected_sha256" ]; then
-        echo "ERROR: Hash mismatch for $download_url: expected $expected_sha256, got $actual_sha256" >&2
-        exit 1
-    fi
-
-    bash "$installer_path" --quiet
+    # GitHub Releases fails transiently (5xx, HTTP 618 for an expired signed link). The installer
+    # downloads the archive with a single curl, so the whole install is retried.
+    local attempt actual_sha256
+    for attempt in 1 2 3 4 5 6; do
+        if curl -fsSL "$download_url" -o "$installer_path"; then
+            actual_sha256=$(sha256_file "$installer_path")
+            if [ "$actual_sha256" != "$expected_sha256" ]; then
+                echo "ERROR: Hash mismatch for $download_url: expected $expected_sha256, got $actual_sha256" >&2
+                exit 1
+            fi
+            bash "$installer_path" --quiet && return
+        fi
+        if [ "$attempt" -lt 6 ]; then
+            echo "WARNING: Attempt $attempt/6 to install codspeed-go-runner v$version failed. Retrying in $((2 ** (attempt - 1)))s." >&2
+            sleep $((2 ** (attempt - 1)))
+        fi
+    done
+    echo "ERROR: Failed to install codspeed-go-runner v$version after 6 attempts." >&2
+    echo "It is hosted on GitHub Releases. Re-run the job, and check https://www.githubstatus.com if it keeps failing." >&2
+    exit 1
 }
 
 
