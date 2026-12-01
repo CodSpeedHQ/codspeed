@@ -1,0 +1,22 @@
+name: Restore the runner's latest release
+
+on:
+  workflow_call:
+    inputs:
+      plan:
+        required: true
+        type: string
+
+jobs:
+  # GitHub makes a new stable release the repository's latest, which must stay the runner's
+  restore-runner-latest:
+    if: ${{ !fromJson(inputs.plan).announcement_is_prerelease }}
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - name: Mark the newest runner release as latest
+        run: |
+          TAG=$(gh release list -R "$GITHUB_REPOSITORY" --exclude-drafts --exclude-pre-releases --limit 100 \
+            --json tagName --jq '[.[].tagName | select(startswith("v"))][0]')
+          gh release edit "$TAG" -R "$GITHUB_REPOSITORY" --latest

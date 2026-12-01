@@ -10,8 +10,11 @@ prek install
 
 ## Release Process
 
-This repository is a Cargo workspace. It releases two binaries, each on its own tags: the main
-runner and the `codspeed-xmas` CLI. The other crates are linked into the runner's binary.
+This repository holds two Cargo workspaces, each released on its own tags by its own dist config:
+
+- the root one, whose only released crate is the main runner. Its other crates are linked into the
+  runner's binary.
+- `crates/codspeed-xmas`, the CLI of the xMas Performance Challenge.
 
 ### Workspace Structure
 
@@ -19,7 +22,9 @@ runner and the `codspeed-xmas` CLI. The other crates are linked into the runner'
 - **`memtrack`**: Memory tracker, reached as `codspeed memtrack`
 - **`exec-harness`**: Execution harness, reached as `codspeed exec-harness`
 - **`runner-shared`**: Shared library used by other crates
-- **`codspeed-xmas`**: CLI of the xMas Performance Challenge (`codspeed-xmas`, also installed as `xmas`)
+
+`crates/codspeed-xmas` (`codspeed-xmas`, also installed as `xmas`) is outside this workspace: run
+its `cargo` commands from its directory.
 
 ### Pinned binary hashes
 
@@ -97,21 +102,22 @@ When you run `cargo release --execute <version>`, the following happens:
 ### Releasing codspeed-xmas
 
 ```bash
-cargo release -p codspeed-xmas --execute <VERSION_BUMP>
+cd crates/codspeed-xmas
+cargo release --execute <VERSION_BUMP>
 ```
 
-This tags `codspeed-xmas-v<version>`, which dist releases with only the `codspeed-xmas` artifacts,
-including the `codspeed-xmas-installer.sh` and `codspeed-xmas-installer.ps1` installers. Runner
-releases leave it out, since its version never matches theirs. The runner's changelog skips these
-tags and the `xmas`-scoped commits, and its post announce job skips these releases.
+This tags `codspeed-xmas-v<version>`, which `codspeed-xmas-release.yml` releases with the
+`codspeed-xmas-installer.sh` and `codspeed-xmas-installer.ps1` installers. Its dist config is
+`crates/codspeed-xmas/dist-workspace.toml`; regenerate the workflow from that directory. The
+workflow carries hand edits marked `CUSTOM`, see its header. The runner's changelog skips these tags
+and the `xmas`-scoped commits.
 
-On pull requests, the Release workflow builds the runner's artifacts only: dist cannot plan two apps
-at different versions without a tag, so a hand edit of `release.yml` hands it the runner's tag (see
-the `CUSTOM` lines there). The `codspeed-xmas` artifacts are first built by the tag push.
+The runner's `release.yml` also starts on these tags, and fails at its plan step without
+releasing anything.
 
 GitHub marks a new stable release as the repository's latest, the release
 `releases/latest/download/codspeed-runner-installer.sh` downloads from. After a stable
-`codspeed-xmas` release, the post announce job marks the newest runner release as latest again.
+`codspeed-xmas` release, `xmas-post-announce.yml` marks the newest runner release as latest again.
 
 `https://xmas.codspeed.io/install.sh` and `https://xmas.codspeed.io/install.ps1` serve the installers of the newest
 `codspeed-xmas` release.

@@ -8,9 +8,7 @@ on:
         type: string
 
 jobs:
-  # A codspeed-xmas release has its own tag and leaves the runner out
   main:
-    if: contains(fromJson(inputs.plan).releases.*.app_name, 'codspeed-runner')
     runs-on: ubuntu-latest
     env:
       PLAN: ${{ inputs.plan }}
@@ -91,16 +89,3 @@ jobs:
           echo "Triggering action runner version bump for version ${NEW_VERSION}"
           # Trigger the bump-runner-version workflow in the CodSpeedHQ/action repository
           gh workflow run bump-runner-version.yml -R CodSpeedHQ/action -f version=${NEW_VERSION}
-
-  # GitHub makes a new stable release the repository's latest, which must stay the runner's
-  restore-runner-latest:
-    if: ${{ !contains(fromJson(inputs.plan).releases.*.app_name, 'codspeed-runner') && !fromJson(inputs.plan).announcement_is_prerelease }}
-    runs-on: ubuntu-latest
-    env:
-      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-    steps:
-      - name: Mark the newest runner release as latest
-        run: |
-          TAG=$(gh release list -R "$GITHUB_REPOSITORY" --exclude-drafts --exclude-pre-releases --limit 100 \
-            --json tagName --jq '[.[].tagName | select(startswith("v"))][0]')
-          gh release edit "$TAG" -R "$GITHUB_REPOSITORY" --latest

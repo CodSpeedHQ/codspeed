@@ -6,9 +6,12 @@ description = "CLI for CodSpeed's xMas Performance Challenge"
 repository = "https://github.com/CodSpeedHQ/codspeed"
 publish = false
 
+# Kept out of the runner's workspace so that each has its own dist config, see CONTRIBUTING.md
+[workspace]
+
 [dependencies]
-anyhow = { workspace = true }
-clap = { workspace = true }
+anyhow = "1.0"
+clap = { version = "4.6", features = ["derive", "env"] }
 console = "0.16"
 ctrlc = "3.5"
 dialoguer = "0.12"
@@ -18,21 +21,18 @@ indicatif = "0.18"
 jiff = "0.2"
 open = "5.3"
 reqwest = { version = "0.13", default-features = false, features = ["blocking", "json", "rustls"] }
-serde = { workspace = true }
-serde_json = { workspace = true }
-tempfile = { workspace = true }
+serde = { version = "1.0.228", features = ["derive"] }
+serde_json = "1.0"
+tempfile = "3.27.0"
 
-# Released on its own `codspeed-xmas-v<version>` tags, see CONTRIBUTING.md
-[package.metadata.dist]
-targets = [
-  "aarch64-apple-darwin",
-  "x86_64-apple-darwin",
-  "x86_64-unknown-linux-musl",
-  "aarch64-unknown-linux-musl",
-  "x86_64-pc-windows-msvc",
-]
-installers = ["shell", "powershell"]
+[workspace.metadata.release]
+sign-tag = true
+sign-commit = true
+# `codspeed-xmas-v<version>`, which only codspeed-xmas-release.yml releases
+tag-prefix = "{{crate_name}}-"
+pre-release-commit-message = "chore: Release {{crate_name}} version {{version}} 🎉"
 
-# Symlinked by the shell installer, hardlinked by the PowerShell one
-[package.metadata.dist.bin-aliases]
-codspeed-xmas = ["xmas"]
+[profile.dist]
+inherits = "release"
+lto = "thin"
+strip = true
