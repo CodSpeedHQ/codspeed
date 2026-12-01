@@ -432,6 +432,11 @@ pub fn submissions() -> Result<()> {
                 DIM.apply_to("Cancelled: a newer submission replaced its run. Only your latest one is measured.")
             );
         }
+        println!();
+        println!(
+            "  {}",
+            DIM.apply_to("Results are not shown yet: they will be available later on.")
+        );
     }
     println!();
     Ok(())
