@@ -1,14 +1,13 @@
-use std::io::{IsTerminal, Write};
+use std::io::IsTerminal;
 use std::path::Path;
-use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
-use dialoguer::MultiSelect;
-use indicatif::ProgressBar;
+use dialoguer::{Confirm, MultiSelect};
 
 use crate::api::{Api, MAX_PATCH_BYTES, ProjectInfo, Submission, SubmitError};
 use crate::auth::ensure_token;
-use crate::git::{Project, ensure_git, git};
+use crate::git::{Patch, Project, ensure_git, git};
+use crate::ui::{self, BLUE, BOLD, DIM, GREEN, MUTED, RED};
 
 pub fn init(names: Vec<String>) -> Result<()> {
     ensure_git()?;
@@ -23,12 +22,24 @@ pub fn init(names: Vec<String>) -> Result<()> {
         if !std::io::stdin().is_terminal() {
             bail!("No project given: pass the projects, e.g. codspeed-xmas init <PROJECT>...");
         }
+        let width = projects
+            .iter()
+            .map(|p| display_name(p).chars().count())
+            .max()
+            .unwrap_or(0);
         let items: Vec<String> = projects
             .iter()
-            .map(|p| format!("{}  {}", p.slug, p.description))
+            .map(|p| {
+                format!(
+                    "{}  {}",
+                    BLUE.for_stderr()
+                        .apply_to(format!("{:<width$}", display_name(p))),
+                    MUTED.for_stderr().apply_to(&p.description)
+                )
+            })
             .collect();
-        let indexes = MultiSelect::new()
-            .with_prompt("Select projects (space to toggle, enter to confirm)")
+        let indexes = MultiSelect::with_theme(&ui::prompt_theme())
+            .with_prompt("Pick projects (space to toggle, enter to confirm)")
             .items(&items)
             .interact()
             .context("Project selection failed")?;
@@ -54,28 +65,47 @@ pub fn init(names: Vec<String>) -> Result<()> {
 
     let cwd = std::env::current_dir().context("Failed to read the current directory")?;
     for project in selected {
+        println!();
         create_project(&api, &token, &cwd, project)?;
     }
+    println!();
     Ok(())
+}
+
+/// `owner/name` when the backend knows the repository, the slug otherwise.
+fn display_name(project: &ProjectInfo) -> &str {
+    project.repo.as_deref().unwrap_or(&project.slug)
+}
+
+fn short_commit(commit: &str) -> &str {
+    commit.get(..7).unwrap_or(commit)
 }
 
 fn create_project(api: &Api, token: &str, cwd: &Path, project: &ProjectInfo) -> Result<()> {
     let slug = &project.slug;
     let dest = cwd.join(slug);
     if dest.exists() {
-        println!("./{slug} already exists, skipped");
+        ui::warning(format!(
+            "{} already exists, skipped",
+            BOLD.apply_to(format!("./{slug}"))
+        ));
         return Ok(());
     }
 
-    print!("Downloading {slug}… ");
-    std::io::stdout().flush()?;
+    let name = display_name(project);
+    let spinner = ui::spinner(format!("Downloading {}…", BLUE.apply_to(name)));
     let url = api.bundle_url(token, slug)?;
     let mut bundle = tempfile::Builder::new()
         .suffix(".bundle")
         .tempfile()
         .context("Failed to create a temporary file")?;
     api.download(&url, bundle.as_file_mut())?;
-    println!("done");
+    spinner.finish_and_clear();
+    ui::success(format!(
+        "Downloaded {}  {}",
+        BLUE.apply_to(name),
+        DIM.apply_to(format!("frozen at {}", short_commit(&project.base_commit)))
+    ));
 
     let bundle_path = bundle.path().to_str().context("Invalid temporary path")?;
     git(cwd, &["clone", "--quiet", bundle_path, slug])?;
@@ -85,13 +115,14 @@ fn create_project(api: &Api, token: &str, cwd: &Path, project: &ProjectInfo) -> 
         &dest,
         &["config", "codspeed-xmas.baseCommit", &project.base_commit],
     )?;
+    ui::success(format!(
+        "Private copy ready in {}",
+        BOLD.apply_to(format!("./{slug}"))
+    ));
 
-    println!("Created ./{slug}");
-    println!();
-    println!("Run the benchmarks:");
-    println!("  cd {slug}");
+    ui::next(format!("cd {slug}"), "then run the benchmarks:");
     for line in project.how_to_run.lines() {
-        println!("  {line}");
+        println!("    {line}");
     }
     Ok(())
 }
@@ -103,12 +134,35 @@ fn current_project() -> Result<Project> {
 }
 
 pub fn diff() -> Result<()> {
-    let patch = current_project()?.patch()?;
-    if patch.text.is_empty() {
-        println!("No changes against the base commit");
-    } else {
-        print!("{}", patch.text);
+    let project = current_project()?;
+    let patch = project.patch()?;
+    // Piped output stays a plain patch, e.g. for `codspeed-xmas diff > changes.patch`
+    if !std::io::stdout().is_terminal() {
+        if patch.text.is_empty() {
+            println!("No changes against the base commit");
+        } else {
+            print!("{}", patch.text);
+        }
+        return Ok(());
     }
+
+    println!();
+    if patch.text.is_empty() {
+        println!("  {}", MUTED.apply_to("No changes against the base commit"));
+        println!();
+        return Ok(());
+    }
+    println!(
+        "  {}  {}",
+        ui::totals(&patch.files),
+        DIM.apply_to(format!("against {}", short_commit(&project.base_commit)))
+    );
+    println!();
+    ui::print_files(&patch.files);
+    println!();
+    ui::print_patch(&patch.text);
+    ui::next("codspeed-xmas submit", "send these changes");
+    println!();
     Ok(())
 }
 
@@ -118,30 +172,60 @@ pub fn submit() -> Result<()> {
     if patch.text.is_empty() {
         bail!("Nothing to submit: no changes against the base commit");
     }
-    if !patch.binary_paths.is_empty() {
-        bail!(binary_files_message(&patch.binary_paths));
-    }
+
+    println!();
+    println!(
+        "  {} {}  {}",
+        BOLD.apply_to("Ready to submit"),
+        BLUE.apply_to(&project.slug),
+        DIM.apply_to(format!("against {}", short_commit(&project.base_commit)))
+    );
+    println!();
+    ui::print_files(&patch.files);
+    println!();
+    println!(
+        "  {} {}",
+        ui::totals(&patch.files),
+        DIM.apply_to(format!("· {}", ui::size(patch.text.len())))
+    );
+    println!();
+
     if patch.text.len() > MAX_PATCH_BYTES {
         bail!(
-            "This submission is {:.1} MB, above the {:.1} MB limit",
+            "This submission is {:.1} MB, above the {:.1} MB limit\nNothing was sent.",
             mb(patch.text.len()),
             mb(MAX_PATCH_BYTES)
         );
     }
 
+    if std::io::stdin().is_terminal() && std::io::stdout().is_terminal() {
+        let confirmed = Confirm::with_theme(&ui::prompt_theme())
+            .with_prompt("Submit these changes?")
+            .default(true)
+            .interact()
+            .context("Confirmation failed")?;
+        if !confirmed {
+            println!("  {}", MUTED.apply_to("Nothing was sent."));
+            println!();
+            return Ok(());
+        }
+    }
+
     let api = Api::new()?;
     let token = ensure_token(&api)?;
-    let text = patch.text;
-    let spinner = ProgressBar::new_spinner().with_message("Uploading the submission…");
-    spinner.enable_steady_tick(Duration::from_millis(100));
+    let Patch { text, files, .. } = patch;
+    let noun = if files.len() == 1 { "file" } else { "files" };
+    let spinner = ui::spinner(format!("Uploading {} {noun}…", files.len()));
     let result = api.submit(&token, &project.slug, text.clone());
     spinner.finish_and_clear();
     let submission_id = match result {
         Ok(id) => id,
         Err(SubmitError::ProtectedPaths(paths)) => {
-            bail!("These files can't be modified: {}", paths.join(", "))
+            bail!(
+                "These files can't be modified: {}\nNothing was sent.",
+                paths.join(", ")
+            )
         }
-        Err(SubmitError::BinaryFiles(paths)) => bail!(binary_files_message(&paths)),
         Err(SubmitError::DoesNotApply(detail)) => {
             bail!("This submission doesn't apply on the base commit: {detail}")
         }
@@ -152,10 +236,25 @@ pub fn submit() -> Result<()> {
     std::fs::create_dir_all(&dir).with_context(|| format!("Failed to create {}", dir.display()))?;
     let path = dir.join(format!("{submission_id}.patch"));
     std::fs::write(&path, text).with_context(|| format!("Failed to write {}", path.display()))?;
+    let shown_path = std::env::current_dir()
+        .ok()
+        .and_then(|cwd| path.strip_prefix(cwd).ok().map(Path::to_path_buf))
+        .unwrap_or_else(|| path.clone());
+
+    ui::success(format!(
+        "Submission {} received",
+        BOLD.apply_to(format!("#{submission_id}"))
+    ));
+    println!();
     println!(
-        "Submission #{submission_id} uploaded successfully. You can review the content of your submission at {}",
-        path.display()
+        "  {}",
+        DIM.apply_to(format!("Your patch is kept in {}", shown_path.display()))
     );
+    ui::next(
+        "codspeed-xmas submissions",
+        "follow the result, or keep optimizing",
+    );
+    println!();
     Ok(())
 }
 
@@ -164,16 +263,17 @@ pub fn submissions() -> Result<()> {
     let api = Api::new()?;
     let token = ensure_token(&api)?;
     let submissions = api.submissions(&token, &project.slug)?;
+    println!();
+    ui::header(&project.slug);
+    println!();
     if submissions.is_empty() {
-        println!("No submissions yet for {}", project.slug);
+        println!("  {}", MUTED.apply_to("No submissions yet"));
+        ui::next("codspeed-xmas submit", "send your changes");
     } else {
         print!("{}", format_submissions(submissions));
     }
+    println!();
     Ok(())
-}
-
-fn binary_files_message(paths: &[String]) -> String {
-    format!("Binary files can't be submitted: {}", paths.join(", "))
 }
 
 fn mb(bytes: usize) -> f64 {
@@ -188,36 +288,47 @@ fn format_date(created_at: &str) -> String {
     }
 }
 
+fn format_status(status: &str) -> String {
+    match status {
+        "succeeded" => GREEN.apply_to(format!("✓ {status}")).to_string(),
+        "failed" => RED.apply_to(format!("✗ {status}")).to_string(),
+        "pending" => BLUE.apply_to(format!("◐ {status}")).to_string(),
+        other => MUTED.apply_to(format!("○ {other}")).to_string(),
+    }
+}
+
 /// Aligned table, newest first.
 pub fn format_submissions(mut submissions: Vec<Submission>) -> String {
     submissions.sort_by(|a, b| b.created_at.cmp(&a.created_at));
-    let mut rows = vec![[
-        "ID".to_string(),
-        "SUBMITTED".to_string(),
-        "STATUS".to_string(),
-    ]];
-    rows.extend(
-        submissions
-            .into_iter()
-            .map(|s| [s.submission_id, format_date(&s.created_at), s.status]),
-    );
-    let widths: Vec<usize> = (0..2)
-        .map(|col| {
-            rows.iter()
-                .map(|row| row[col].chars().count())
-                .max()
-                .unwrap_or(0)
+    let rows: Vec<[String; 3]> = submissions
+        .into_iter()
+        .map(|s| {
+            [
+                format!("#{}", s.submission_id),
+                format_date(&s.created_at),
+                s.status,
+            ]
         })
         .collect();
-    rows.iter()
-        .map(|[id, date, status]| {
-            format!(
-                "{id:<w0$}  {date:<w1$}  {status}\n",
-                w0 = widths[0],
-                w1 = widths[1]
-            )
-        })
-        .collect()
+    let width = |col: usize, title: &str| {
+        rows.iter()
+            .map(|row| row[col].chars().count())
+            .chain([title.len()])
+            .max()
+            .unwrap_or(0)
+    };
+    let (w0, w1) = (width(0, "#"), width(1, "SUBMITTED"));
+    let mut table = format!(
+        "  {}\n",
+        DIM.apply_to(format!("{:<w0$}  {:<w1$}  STATUS", "#", "SUBMITTED"))
+    );
+    for [id, date, status] in &rows {
+        table.push_str(&format!(
+            "  {id:<w0$}  {date:<w1$}  {}\n",
+            format_status(status)
+        ));
+    }
+    table
 }
 
 #[cfg(test)]
@@ -235,14 +346,14 @@ mod tests {
     #[test]
     fn submissions_table() {
         let table = format_submissions(vec![
-            submission("k3f9x2ab", "2026-12-01T10:05:00Z", "succeeded"),
-            submission("a1b2c3d4", "2026-12-02T08:30:12Z", "pending"),
+            submission("9", "2026-12-01T10:05:00Z", "succeeded"),
+            submission("10", "2026-12-02T08:30:12Z", "pending"),
         ]);
         assert_eq!(
             table,
-            "ID        SUBMITTED             STATUS\n\
-             a1b2c3d4  2026-12-02 08:30 UTC  pending\n\
-             k3f9x2ab  2026-12-01 10:05 UTC  succeeded\n"
+            "  #    SUBMITTED             STATUS\n  \
+             #10  2026-12-02 08:30 UTC  ◐ pending\n  \
+             #9   2026-12-01 10:05 UTC  ✓ succeeded\n"
         );
     }
 

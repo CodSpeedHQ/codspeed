@@ -34,7 +34,7 @@ fn empty_when_nothing_changed() {
     let tmp = setup();
     let patch = Project::detect(tmp.path()).unwrap().patch().unwrap();
     assert_eq!(patch.text, "");
-    assert!(patch.binary_paths.is_empty());
+    assert!(patch.files.is_empty());
 }
 
 #[test]
@@ -74,20 +74,35 @@ fn includes_every_change_and_keeps_the_real_index() {
         );
     }
     assert!(!patch.text.contains("ignored"));
-    assert!(patch.binary_paths.is_empty());
+    assert!(patch.files.iter().all(|file| !file.binary));
 
     assert_eq!(fs::read(&index).unwrap(), index_before);
     assert_eq!(run(dir, &["status", "--porcelain"]), status_before);
 }
 
 #[test]
-fn detects_binary_files() {
+fn binary_files_are_encoded_in_the_patch() {
     let tmp = setup();
     let dir = tmp.path();
-    fs::write(dir.join("image.bin"), [0u8, 159, 146, 150, 0, 1, 2]).unwrap();
+    let bytes = [0u8, 159, 146, 150, 0, 1, 2];
+    fs::write(dir.join("image.bin"), bytes).unwrap();
     fs::write(dir.join("text.txt"), "text\n").unwrap();
     let patch = Project::detect(dir).unwrap().patch().unwrap();
-    assert_eq!(patch.binary_paths, ["image.bin"]);
+    let binary: Vec<&str> = patch
+        .files
+        .iter()
+        .filter(|file| file.binary)
+        .map(|file| file.path.as_str())
+        .collect();
+    assert_eq!(binary, ["image.bin"]);
+
+    // The patch alone recreates the file on a clean checkout of the base commit
+    fs::remove_file(dir.join("image.bin")).unwrap();
+    fs::remove_file(dir.join("text.txt")).unwrap();
+    let patch_path = dir.join("changes.patch");
+    fs::write(&patch_path, &patch.text).unwrap();
+    run(dir, &["apply", patch_path.to_str().unwrap()]);
+    assert_eq!(fs::read(dir.join("image.bin")).unwrap(), bytes);
 }
 
 #[test]

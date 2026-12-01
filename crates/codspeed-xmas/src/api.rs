@@ -53,7 +53,6 @@ struct ErrorBody {
 
 pub enum SubmitError {
     ProtectedPaths(Vec<String>),
-    BinaryFiles(Vec<String>),
     DoesNotApply(String),
     Other(String),
 }
@@ -256,7 +255,6 @@ impl Api {
         let body: ErrorBody = response.json().unwrap_or_default();
         Err(match body.error.as_deref() {
             Some("PROTECTED_PATHS") => SubmitError::ProtectedPaths(body.paths),
-            Some("BINARY_FILES") => SubmitError::BinaryFiles(body.paths),
             Some("PATCH_DOES_NOT_APPLY") => {
                 SubmitError::DoesNotApply(body.detail.unwrap_or_default())
             }

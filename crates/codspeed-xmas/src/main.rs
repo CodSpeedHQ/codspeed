@@ -2,6 +2,7 @@ use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
 use codspeed_xmas::commands;
+use console::{Term, style};
 
 /// Take part in CodSpeed's xMas Performance Challenge.
 #[derive(Parser)]
@@ -27,6 +28,12 @@ enum Command {
 }
 
 fn main() -> ExitCode {
+    // Prompts and spinners hide the cursor; a SIGINT would otherwise leave it hidden
+    let _ = ctrlc::set_handler(|| {
+        let _ = Term::stderr().show_cursor();
+        let _ = Term::stdout().show_cursor();
+        std::process::exit(130);
+    });
     let result = match Cli::parse().command {
         Command::Init { projects } => commands::init(projects),
         Command::Diff => commands::diff(),
@@ -36,7 +43,19 @@ fn main() -> ExitCode {
     match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
-            eprintln!("{error:#}");
+            let message = format!("{error:#}");
+            let (first, rest) = message.split_once('\n').unwrap_or((&message, ""));
+            eprintln!();
+            eprintln!(
+                "  {} {}",
+                style("✗").for_stderr().color256(203),
+                style(first).for_stderr().bold()
+            );
+            // Details (git output, server messages, hints) go under the message
+            for line in rest.lines() {
+                eprintln!("    {}", style(line).for_stderr().color256(248));
+            }
+            eprintln!();
             ExitCode::FAILURE
         }
     }
