@@ -23,8 +23,6 @@ targets = [
 ]
 # The archive format to use for non-windows builds (defaults .tar.xz)
 unix-archive = ".tar.gz"
-# Post-announce jobs to run in CI
-post-announce-jobs = ["./xmas-post-announce"]
 # Path that installers should place binaries in
 install-path = "CARGO_HOME"
 # Whether to install an updater program
