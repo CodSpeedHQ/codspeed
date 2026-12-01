@@ -1,19 +1,23 @@
-use std::io::IsTerminal;
+use std::io::{IsTerminal, Write};
 use std::path::Path;
+use std::time::Instant;
 
 use anyhow::{Context, Result, bail};
-use dialoguer::{Confirm, MultiSelect};
+use console::{Key, Term};
+use dialoguer::MultiSelect;
 use globset::{GlobBuilder, GlobSet, GlobSetBuilder};
+use jiff::Timestamp;
+use jiff::tz::TimeZone;
 
 use crate::api::{Api, MAX_PATCH_BYTES, ProjectInfo, Submission, SubmitError};
 use crate::auth::ensure_token;
 use crate::git::{Patch, Project, ensure_git, git};
-use crate::ui::{self, BLUE, BOLD, DIM, GREEN, MUTED, RED};
+use crate::ui::{self, BLUE, BOLD, DIM, GREEN, MUTED, ORANGE, RED};
 
 pub fn init(names: Vec<String>) -> Result<()> {
     ensure_git()?;
     let api = Api::new()?;
-    let token = ensure_token(&api)?;
+    let token = ensure_token(&api, "start a project")?;
     let projects = api.projects(&token)?;
     if projects.is_empty() {
         bail!("No projects are available yet");
@@ -160,7 +164,7 @@ fn print_guide(project: &ProjectInfo) {
 pub fn guide() -> Result<()> {
     let project = current_project()?;
     let api = Api::new()?;
-    let token = ensure_token(&api)?;
+    let token = ensure_token(&api, "see the project guide")?;
     let projects = api.projects(&token)?;
     let info = project_info(&projects, &project.slug)?;
     println!();
@@ -198,22 +202,31 @@ fn current_project() -> Result<Project> {
     Project::detect(&cwd)
 }
 
+/// The patch, colored on a terminal and plain otherwise: `codspeed-xmas diff > changes.patch`
+/// writes a file `git apply` takes. Notices go to stderr so they never end up in it.
 pub fn diff() -> Result<()> {
+    let patch = current_project()?.patch()?;
+    if patch.text.is_empty() {
+        eprintln!("No changes against the base commit");
+    } else if std::io::stdout().is_terminal() {
+        ui::print_patch(&patch.text);
+    } else {
+        print!("{}", patch.text);
+    }
+    Ok(())
+}
+
+/// What `submit` would send, file by file, like `git status`.
+pub fn status() -> Result<()> {
     let project = current_project()?;
     let patch = project.patch()?;
-    // Piped output stays a plain patch, e.g. for `codspeed-xmas diff > changes.patch`
-    if !std::io::stdout().is_terminal() {
-        if patch.text.is_empty() {
-            println!("No changes against the base commit");
-        } else {
-            print!("{}", patch.text);
-        }
-        return Ok(());
-    }
-
     println!();
     if patch.text.is_empty() {
-        println!("  {}", MUTED.apply_to("No changes against the base commit"));
+        println!(
+            "  {}  {}",
+            MUTED.apply_to("No changes"),
+            DIM.apply_to(format!("against {}", short_commit(&project.base_commit)))
+        );
         println!();
         return Ok(());
     }
@@ -224,11 +237,45 @@ pub fn diff() -> Result<()> {
     );
     println!();
     ui::print_files(&patch.files, &[]);
-    println!();
-    ui::print_patch(&patch.text);
-    ui::next("codspeed-xmas submit", "send these changes");
+    ui::next(
+        "codspeed-xmas submit",
+        "or codspeed-xmas diff to read the changes",
+    );
     println!();
     Ok(())
+}
+
+/// `Submit these changes? ❯ Yes / n / d`: `d` prints the diff and asks again.
+fn confirm_submit(patch: &str) -> Result<bool> {
+    let term = Term::stdout();
+    loop {
+        print!(
+            "  Submit these changes?  {} {}es  {}  n  {}  d  {} ",
+            ORANGE.apply_to("❯"),
+            BOLD.apply_to("Y"),
+            DIM.apply_to("/"),
+            DIM.apply_to("/"),
+            DIM.apply_to("see the diff")
+        );
+        std::io::stdout().flush()?;
+        let answer = loop {
+            match term.read_key().context("Confirmation failed")? {
+                Key::Enter | Key::Char('y' | 'Y') => break Some(true),
+                Key::Char('n' | 'N') | Key::Escape => break Some(false),
+                Key::Char('d' | 'D') => break None,
+                _ => {}
+            }
+        };
+        println!();
+        match answer {
+            Some(confirmed) => return Ok(confirmed),
+            None => {
+                println!();
+                ui::print_patch(patch);
+                println!();
+            }
+        }
+    }
 }
 
 pub fn submit() -> Result<()> {
@@ -239,7 +286,7 @@ pub fn submit() -> Result<()> {
     }
 
     let api = Api::new()?;
-    let token = ensure_token(&api)?;
+    let token = ensure_token(&api, "submit")?;
     let projects = api.projects(&token)?;
     let info = project_info(&projects, &project.slug)?;
     let allowed = allowed_matcher(&info.allowed_paths)?;
@@ -287,21 +334,22 @@ pub fn submit() -> Result<()> {
     }
 
     if std::io::stdin().is_terminal() && std::io::stdout().is_terminal() {
-        let confirmed = Confirm::with_theme(&ui::prompt_theme())
-            .with_prompt("Submit these changes?")
-            .default(true)
-            .interact()
-            .context("Confirmation failed")?;
-        if !confirmed {
+        if !confirm_submit(&patch.text)? {
             println!("  {}", MUTED.apply_to("Nothing was sent."));
             println!();
             return Ok(());
         }
+        println!();
     }
 
     let Patch { text, files } = patch;
-    let noun = if files.len() == 1 { "file" } else { "files" };
-    let spinner = ui::spinner(format!("Uploading {} {noun}…", files.len()));
+    let sending = format!(
+        "{} {}",
+        files.len(),
+        if files.len() == 1 { "file" } else { "files" }
+    );
+    let started = Instant::now();
+    let spinner = ui::spinner(format!("Sending {sending}"));
     let result = api.submit(&token, &project.slug, text.clone());
     spinner.finish_and_clear();
     let submission_id = match result {
@@ -328,9 +376,15 @@ pub fn submit() -> Result<()> {
         .unwrap_or_else(|| path.clone());
 
     ui::success(format!(
+        "Sent {sending}  {}",
+        DIM.apply_to(format!("in {:.1}s", started.elapsed().as_secs_f64()))
+    ));
+    println!();
+    ui::success(format!(
         "Submission {} received",
         BOLD.apply_to(format!("#{submission_id}"))
     ));
+    println!("  {} Queued for measurement", BLUE.apply_to("◐"));
     println!();
     println!(
         "  {}",
@@ -347,7 +401,7 @@ pub fn submit() -> Result<()> {
 pub fn submissions() -> Result<()> {
     let project = current_project()?;
     let api = Api::new()?;
-    let token = ensure_token(&api)?;
+    let token = ensure_token(&api, "see your submissions")?;
     let submissions = api.submissions(&token, &project.slug)?;
     println!();
     ui::header(&project.slug);
@@ -356,7 +410,10 @@ pub fn submissions() -> Result<()> {
         println!("  {}", MUTED.apply_to("No submissions yet"));
         ui::next("codspeed-xmas submit", "send your changes");
     } else {
-        print!("{}", format_submissions(submissions));
+        print!(
+            "{}",
+            format_submissions(submissions, Timestamp::now(), &TimeZone::system())
+        );
     }
     println!();
     Ok(())
@@ -366,52 +423,78 @@ fn mb(bytes: usize) -> f64 {
     bytes as f64 / (1024.0 * 1024.0)
 }
 
-/// `2026-12-01T10:05:00Z` → `2026-12-01 10:05 UTC`.
-fn format_date(created_at: &str) -> String {
-    match (created_at.get(..10), created_at.get(11..16)) {
-        (Some(date), Some(time)) => format!("{date} {time} UTC"),
-        _ => created_at.to_string(),
-    }
+/// `just now`, `3 minutes ago`, `2 months ago`…
+fn relative_time(then: Timestamp, now: Timestamp) -> String {
+    const MINUTE: i64 = 60;
+    const HOUR: i64 = 60 * MINUTE;
+    const DAY: i64 = 24 * HOUR;
+    const MONTH: i64 = 30 * DAY;
+    const YEAR: i64 = 365 * DAY;
+    let seconds = (now.as_second() - then.as_second()).max(0);
+    let (count, unit) = match seconds {
+        0..MINUTE => return "just now".to_string(),
+        MINUTE..HOUR => (seconds / MINUTE, "minute"),
+        HOUR..DAY => (seconds / HOUR, "hour"),
+        DAY..MONTH => (seconds / DAY, "day"),
+        MONTH..YEAR => (seconds / MONTH, "month"),
+        _ => (seconds / YEAR, "year"),
+    };
+    format!("{count} {unit}{} ago", if count == 1 { "" } else { "s" })
 }
 
-fn format_status(status: &str) -> String {
-    match status {
-        "succeeded" => GREEN.apply_to(format!("✓ {status}")).to_string(),
-        "failed" => RED.apply_to(format!("✗ {status}")).to_string(),
-        "pending" => BLUE.apply_to(format!("◐ {status}")).to_string(),
-        other => MUTED.apply_to(format!("○ {other}")).to_string(),
-    }
+fn format_status(status: &str, width: usize) -> String {
+    let (icon, style) = match status {
+        "succeeded" => ("✓", GREEN),
+        "failed" => ("✗", RED),
+        "pending" => ("◐", BLUE),
+        _ => ("○", MUTED),
+    };
+    style
+        .apply_to(format!("{:<width$}", format!("{icon} {status}")))
+        .to_string()
 }
 
-/// Aligned table, newest first.
-pub fn format_submissions(mut submissions: Vec<Submission>) -> String {
+/// Aligned table, newest first: how long ago, then the local time.
+pub fn format_submissions(
+    mut submissions: Vec<Submission>,
+    now: Timestamp,
+    tz: &TimeZone,
+) -> String {
     submissions.sort_by(|a, b| b.created_at.cmp(&a.created_at));
-    let rows: Vec<[String; 3]> = submissions
+    let rows: Vec<[String; 4]> = submissions
         .into_iter()
         .map(|s| {
-            [
-                format!("#{}", s.submission_id),
-                format_date(&s.created_at),
-                s.status,
-            ]
+            let (ago, local) = match s.created_at.parse::<Timestamp>() {
+                Ok(created) => (
+                    relative_time(created, now),
+                    created
+                        .to_zoned(tz.clone())
+                        .strftime("%b %-d %H:%M")
+                        .to_string(),
+                ),
+                Err(_) => (s.created_at, String::new()),
+            };
+            [format!("#{}", s.submission_id), ago, s.status, local]
         })
         .collect();
     let width = |col: usize, title: &str| {
         rows.iter()
             .map(|row| row[col].chars().count())
-            .chain([title.len()])
+            .chain([title.chars().count()])
             .max()
             .unwrap_or(0)
     };
-    let (w0, w1) = (width(0, "#"), width(1, "SUBMITTED"));
+    // Status cells get an icon and a space
+    let (w0, w1, w2) = (width(0, "#"), width(1, "SUBMITTED"), width(2, "STATUS") + 2);
     let mut table = format!(
         "  {}\n",
         DIM.apply_to(format!("{:<w0$}  {:<w1$}  STATUS", "#", "SUBMITTED"))
     );
-    for [id, date, status] in &rows {
+    for [id, ago, status, local] in &rows {
         table.push_str(&format!(
-            "  {id:<w0$}  {date:<w1$}  {}\n",
-            format_status(status)
+            "  {id:<w0$}  {ago:<w1$}  {}  {}\n",
+            format_status(status, w2),
+            DIM.apply_to(local)
         ));
     }
     table
@@ -431,16 +514,34 @@ mod tests {
 
     #[test]
     fn submissions_table() {
-        let table = format_submissions(vec![
-            submission("9", "2026-12-01T10:05:00Z", "succeeded"),
-            submission("10", "2026-12-02T08:30:12Z", "pending"),
-        ]);
+        let now: Timestamp = "2026-12-02T10:30:00Z".parse().unwrap();
+        let table = format_submissions(
+            vec![
+                submission("9", "2026-12-01T10:05:00.000Z", "succeeded"),
+                submission("10", "2026-12-02T08:30:00.000Z", "pending"),
+            ],
+            now,
+            &TimeZone::UTC,
+        );
         assert_eq!(
             table,
-            "  #    SUBMITTED             STATUS\n  \
-             #10  2026-12-02 08:30 UTC  ◐ pending\n  \
-             #9   2026-12-01 10:05 UTC  ✓ succeeded\n"
+            "  #    SUBMITTED    STATUS\n  \
+             #10  2 hours ago  ◐ pending    Dec 2 08:30\n  \
+             #9   1 day ago    ✓ succeeded  Dec 1 10:05\n"
         );
+    }
+
+    #[test]
+    fn relative_times() {
+        let now: Timestamp = "2026-12-02T10:30:00Z".parse().unwrap();
+        let ago = |s: &str| relative_time(s.parse().unwrap(), now);
+        assert_eq!(ago("2026-12-02T10:29:30Z"), "just now");
+        assert_eq!(ago("2026-12-02T10:29:00Z"), "1 minute ago");
+        assert_eq!(ago("2026-12-02T07:30:00Z"), "3 hours ago");
+        assert_eq!(ago("2026-10-01T10:30:00Z"), "2 months ago");
+        assert_eq!(ago("2024-12-01T10:30:00Z"), "2 years ago");
+        // A clock slightly behind the server's never reads "in the future"
+        assert_eq!(ago("2026-12-02T10:31:00Z"), "just now");
     }
 
     #[test]
