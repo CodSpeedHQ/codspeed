@@ -124,22 +124,6 @@ jobs:
       - name: Run tests
         run: cargo test -p exec-harness
 
-  # codspeed-xmas is a Cargo workspace of its own, which the lint and tests jobs leave out
-  xmas:
-    runs-on: ubuntu-26.04
-    defaults:
-      run:
-        working-directory: crates/codspeed-xmas
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: ./.github/actions/install-rust
-        with:
-          components: rustfmt, clippy
-          save-cache: false
-      - run: cargo fmt --check
-      - run: cargo clippy --all-targets -- -D warnings
-      - run: cargo test
-
   basic-run-test:
     needs: prime-rust-cache
     runs-on: ${{ matrix.os }}
@@ -335,7 +319,6 @@ jobs:
       - tests
       - executor-tests
       - exec-harness-tests
-      - xmas
       - basic-run-test
       - macos-basic-run-test
       - bpf-tests

@@ -297,8 +297,31 @@ jobs:
           # Write and read notes from a file to avoid quoting breaking things
           echo "$ANNOUNCEMENT_BODY" > $RUNNER_TEMP/notes.txt
 
-          # CUSTOM: `--latest=false`, the repository's latest release must stay the runner's
-          gh release create "${{ needs.plan.outputs.tag }}" --target "$RELEASE_COMMIT" $PRERELEASE_FLAG --latest=false --title "$ANNOUNCEMENT_TITLE" --notes-file "$RUNNER_TEMP/notes.txt" artifacts/*
+          # CUSTOM: replaces the generated line
+          # gh release create "${{ needs.plan.outputs.tag }}" --target "$RELEASE_COMMIT" $PRERELEASE_FLAG --title "$ANNOUNCEMENT_TITLE" --notes-file "$RUNNER_TEMP/notes.txt" artifacts/*
+          #
+          # The repository's latest release must stay the runner's. `--latest=false` does not
+          # ensure it: publishing a draft with `gh release edit --draft=false --latest=false`
+          # marked it as latest. A PATCH with only `draft=false` does not.
+          # https://github.com/axodotdev/cargo-dist/issues/2244
+          gh release create "${{ needs.plan.outputs.tag }}" --target "$RELEASE_COMMIT" $PRERELEASE_FLAG --title "$ANNOUNCEMENT_TITLE" --notes-file "$RUNNER_TEMP/notes.txt" --draft artifacts/*
+          RELEASE_ID=$(gh api "repos/$GITHUB_REPOSITORY/releases" --paginate --jq '.[] | select(.tag_name == "${{ needs.plan.outputs.tag }}") | .id')
+          if [ -z "$RELEASE_ID" ]; then
+            echo "Error: Could not find release ID for tag"
+            exit 1
+          fi
+          gh api "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID" --method PATCH -f draft=false
+      # CUSTOM: fails the release, after handing latest back to the runner, if it became latest
+      - name: Check the runner's release is still latest
+        run: |
+          LATEST=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+          if [[ "$LATEST" != v* ]]; then
+            RUNNER_TAG=$(gh release list -R "$GITHUB_REPOSITORY" --exclude-drafts --exclude-pre-releases --limit 100 \
+              --json tagName --jq '[.[].tagName | select(startswith("v"))][0]')
+            gh release edit "$RUNNER_TAG" -R "$GITHUB_REPOSITORY" --latest
+            echo "Error: $LATEST became the latest release, $RUNNER_TAG is latest again"
+            exit 1
+          fi
 
   announce:
     needs:

@@ -117,7 +117,9 @@ releasing anything.
 
 GitHub marks a new stable release as the repository's latest, the release
 `releases/latest/download/codspeed-runner-installer.sh` downloads from. `codspeed-xmas-release.yml`
-creates its releases with `--latest=false`, so the latest release stays the runner's.
+creates its releases as drafts and publishes them with a PATCH that only sets `draft=false`, which
+leaves the latest release alone (`--latest=false` does not). A last step fails the release if the
+runner's release is no longer latest, after marking it latest again.
 
 `https://xmas.codspeed.io/install.sh` and `https://xmas.codspeed.io/install.ps1` serve the installers of the newest
 `codspeed-xmas` release.
