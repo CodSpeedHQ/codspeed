@@ -10,8 +10,11 @@ prek install
 
 ## Release Process
 
-This repository is a Cargo workspace, but only the main runner is released. The other crates
-are linked into its binary.
+This repository holds two Cargo workspaces, each released on its own tags by its own dist config:
+
+- the root one, whose only released crate is the main runner. Its other crates are linked into the
+  runner's binary.
+- `crates/codspeed-xmas`, the CLI of the xMas Performance Challenge.
 
 ### Workspace Structure
 
@@ -19,6 +22,9 @@ are linked into its binary.
 - **`memtrack`**: Memory tracker, reached as `codspeed memtrack`
 - **`exec-harness`**: Execution harness, reached as `codspeed exec-harness`
 - **`runner-shared`**: Shared library used by other crates
+
+`crates/codspeed-xmas` (`codspeed-xmas`, also installed as `xmas`) is outside this workspace: run
+its `cargo` commands from its directory.
 
 ### Pinned binary hashes
 
@@ -55,7 +61,7 @@ These tests also run in CI, but running them locally before opening the PR avoid
 
 ### Releasing the Main Runner
 
-The main runner (`codspeed-runner`) is the only crate that is released.
+The main runner (`codspeed-runner`) is released on `v<version>` tags.
 
 #### Pre-Release Check
 
@@ -92,6 +98,31 @@ When you run `cargo release --execute <version>`, the following happens:
    - `cargo-dist` builds artifacts for all platforms and creates the GitHub release with them
 3. Only if it is a stable release:
    - Custom post announce job triggers action repo workflow
+
+### Releasing codspeed-xmas
+
+```bash
+cd crates/codspeed-xmas
+cargo release --execute <VERSION_BUMP>
+```
+
+This tags `codspeed-xmas-v<version>`, which `codspeed-xmas-release.yml` releases with the
+`codspeed-xmas-installer.sh` and `codspeed-xmas-installer.ps1` installers. Its dist config is
+`crates/codspeed-xmas/dist-workspace.toml`; regenerate the workflow from that directory. The
+workflow carries hand edits marked `CUSTOM`, see its header. The runner's changelog skips these tags
+and the `xmas`-scoped commits.
+
+The runner's `release.yml` also starts on these tags, and fails at its plan step without
+releasing anything.
+
+GitHub marks a new stable release as the repository's latest, the release
+`releases/latest/download/codspeed-runner-installer.sh` downloads from. `codspeed-xmas-release.yml`
+creates its releases as drafts and publishes them with a PATCH that only sets `draft=false`, which
+leaves the latest release alone (`--latest=false` does not). A last step fails the release if the
+runner's release is no longer latest, after marking it latest again.
+
+`https://xmas.codspeed.io/install.sh` and `https://xmas.codspeed.io/install.ps1` serve the installers of the newest
+`codspeed-xmas` release.
 
 ## Known issue
 

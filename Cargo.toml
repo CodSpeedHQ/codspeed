@@ -113,7 +113,8 @@ members = [
   "crates/exec-harness",
   "crates/instrument-hooks-bindings",
 ]
-exclude = ["crates/samply-codspeed"]
+# codspeed-xmas is a workspace of its own, released by its own dist config
+exclude = ["crates/samply-codspeed", "crates/codspeed-xmas"]
 
 [workspace.dependencies]
 anyhow = "1.0"

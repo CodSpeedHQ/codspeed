@@ -1,0 +1,38 @@
+[package]
+name = "codspeed-xmas"
+version = "0.1.0-alpha.6"
+edition = "2024"
+description = "CLI for CodSpeed's xMas Performance Challenge"
+repository = "https://github.com/CodSpeedHQ/codspeed"
+publish = false
+
+# Kept out of the runner's workspace so that each has its own dist config, see CONTRIBUTING.md
+[workspace]
+
+[dependencies]
+anyhow = "1.0"
+clap = { version = "4.6", features = ["derive", "env"] }
+console = "0.16"
+ctrlc = "3.5"
+dialoguer = "0.12"
+dirs = "7"
+globset = "0.4"
+indicatif = "0.18"
+jiff = "0.2"
+open = "5.3"
+reqwest = { version = "0.13", default-features = false, features = ["blocking", "json", "rustls"] }
+serde = { version = "1.0.228", features = ["derive"] }
+serde_json = "1.0"
+tempfile = "3.27.0"
+
+[workspace.metadata.release]
+sign-tag = true
+sign-commit = true
+# `codspeed-xmas-v<version>`, which only codspeed-xmas-release.yml releases
+tag-prefix = "{{crate_name}}-"
+pre-release-commit-message = "chore: Release {{crate_name}} version {{version}} 🎉"
+
+[profile.dist]
+inherits = "release"
+lto = "thin"
+strip = true
