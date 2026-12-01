@@ -204,6 +204,16 @@ jobs:
           echo "EOF" >> "$GITHUB_OUTPUT"
 
           cp dist-manifest.json "$BUILD_MANIFEST_NAME"
+      # The generated installer downloads the archive with a single `curl`
+      # (https://github.com/axodotdev/cargo-dist/pull/2311). GitHub Releases can answer HTTP 618
+      # for an expired signed link, which only --retry-all-errors retries. The grep fails the
+      # release if the template's download line changes.
+      # TODO(COD-4523): drop this step and `allow-dirty` once installers download from our CDN.
+      - name: Retry the installer's archive download
+        run: |
+          installer=target/distrib/codspeed-runner-installer.sh
+          sed -i 's/curl -sSfL /curl -sSfL --retry 5 --retry-all-errors /' "$installer"
+          grep -qF 'curl -sSfL --retry 5 --retry-all-errors "$1" -o "$2"' "$installer"
       - name: "Upload artifacts"
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:

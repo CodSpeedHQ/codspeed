@@ -25,8 +25,12 @@ install-updater = false
 precise-builds = true
 # `pr-run-mode = "upload"` would otherwise turn on a rust-cache step in every build job
 cache-builds = false
+# release.yml patches the generated installer (step "Retry the installer's archive download"),
+# so `dist generate` must not overwrite it. To regenerate release.yml, drop this line, run
+# `dist generate`, then restore that step and this line.
+allow-dirty = ["ci"]
 
-# Pins for the generated release.yml, which dependabot skips: bump them here, then run `dist generate`
+# Pins for release.yml, which dependabot skips: bump them here, then regenerate it (see `allow-dirty`)
 [dist.github-action-commits]
 "actions/checkout" = "3d3c42e5aac5ba805825da76410c181273ba90b1"          # v7.0.1
 "actions/upload-artifact" = "043fb46d1a93c77aae656e7c1c64a875d1fc6a0a"   # v7.0.1
