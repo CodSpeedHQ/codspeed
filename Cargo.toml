@@ -112,6 +112,7 @@ members = [
   "crates/memtrack",
   "crates/exec-harness",
   "crates/instrument-hooks-bindings",
+  "crates/codspeed-xmas",
 ]
 exclude = ["crates/samply-codspeed"]
 
