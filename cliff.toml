@@ -88,6 +88,7 @@ commit_preprocessors = [
 ]
 # regex for parsing and grouping commits
 commit_parsers = [
+  { message = "^\\w+\\(xmas\\)", skip = true },
   { message = "^feat", group = "<!-- 0 -->🚀 Features" },
   { message = "^fix", group = "<!-- 1 -->🐛 Bug Fixes" },
   { message = "^doc", group = "<!-- 3 -->📚 Documentation" },
@@ -111,5 +112,5 @@ filter_commits = false
 topo_order = false
 # sort the commits inside sections by oldest/newest order
 sort_commits = "newest"
-# ignore tags containing "exec-harness", "memtrack", "alpha" or "beta"
-ignore_tags = "exec-harness|memtrack|alpha|beta"
+# ignore tags containing "exec-harness", "memtrack", "codspeed-xmas", "alpha" or "beta"
+ignore_tags = "exec-harness|memtrack|codspeed-xmas|alpha|beta"

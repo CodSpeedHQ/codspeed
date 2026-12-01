@@ -10,8 +10,8 @@ prek install
 
 ## Release Process
 
-This repository is a Cargo workspace, but only the main runner is released. The other crates
-are linked into its binary.
+This repository is a Cargo workspace. It releases two binaries, each on its own tags: the main
+runner and the `codspeed-xmas` CLI. The other crates are linked into the runner's binary.
 
 ### Workspace Structure
 
@@ -19,6 +19,7 @@ are linked into its binary.
 - **`memtrack`**: Memory tracker, reached as `codspeed memtrack`
 - **`exec-harness`**: Execution harness, reached as `codspeed exec-harness`
 - **`runner-shared`**: Shared library used by other crates
+- **`codspeed-xmas`**: CLI of the xMas Performance Challenge (`codspeed-xmas`, also installed as `xmas`)
 
 ### Pinned binary hashes
 
@@ -55,7 +56,7 @@ These tests also run in CI, but running them locally before opening the PR avoid
 
 ### Releasing the Main Runner
 
-The main runner (`codspeed-runner`) is the only crate that is released.
+The main runner (`codspeed-runner`) is released on `v<version>` tags.
 
 #### Pre-Release Check
 
@@ -92,6 +93,27 @@ When you run `cargo release --execute <version>`, the following happens:
    - `cargo-dist` builds artifacts for all platforms and creates the GitHub release with them
 3. Only if it is a stable release:
    - Custom post announce job triggers action repo workflow
+
+### Releasing codspeed-xmas
+
+```bash
+cargo release -p codspeed-xmas --execute <VERSION_BUMP>
+```
+
+This tags `codspeed-xmas-v<version>`, which dist releases with only the `codspeed-xmas` artifacts,
+including the `codspeed-xmas-installer.sh` and `codspeed-xmas-installer.ps1` installers. Runner
+releases leave it out, since its version never matches theirs. The runner's changelog skips these
+tags and the `xmas`-scoped commits, and its post announce job skips these releases.
+
+On pull requests, the Release workflow builds the runner's artifacts only: dist cannot plan two apps
+at different versions without a tag, so a hand edit of `release.yml` hands it the runner's tag (see
+the `CUSTOM` lines there). The `codspeed-xmas` artifacts are first built by the tag push.
+
+GitHub marks a new stable release as the repository's latest, the release
+`releases/latest/download/codspeed-runner-installer.sh` downloads from. After a stable
+`codspeed-xmas` release, the post announce job marks the newest runner release as latest again.
+
+`https://xmas.codspeed.io/install.sh` serves the installer of the newest `codspeed-xmas` release.
 
 ## Known issue
 
