@@ -113,7 +113,8 @@ GitHub marks a new stable release as the repository's latest, the release
 `releases/latest/download/codspeed-runner-installer.sh` downloads from. After a stable
 `codspeed-xmas` release, the post announce job marks the newest runner release as latest again.
 
-`https://xmas.codspeed.io/install.sh` serves the installer of the newest `codspeed-xmas` release.
+`https://xmas.codspeed.io/install.sh` and `https://xmas.codspeed.io/install.ps1` serve the installers of the newest
+`codspeed-xmas` release.
 
 ## Known issue
 
