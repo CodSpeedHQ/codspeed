@@ -59,9 +59,18 @@ pub struct FileStat {
     /// `git diff --name-status` letter: `M`, `A`, `D`, `R`…
     pub status: char,
     pub path: String,
+    /// The source of a rename
+    pub old_path: Option<String>,
     pub added: usize,
     pub removed: usize,
     pub binary: bool,
+}
+
+impl FileStat {
+    /// Every path the change touches: the file, and the source of a rename.
+    pub fn paths(&self) -> impl Iterator<Item = &str> {
+        std::iter::once(self.path.as_str()).chain(self.old_path.as_deref())
+    }
 }
 
 impl Project {
@@ -125,45 +134,44 @@ impl Project {
         };
         // Binary changes are encoded in the patch, so it applies on its own
         let text = diff(&["--binary"])?;
-        let numstat = parse_numstat(&diff(&["--numstat", "-z"])?);
+        let mut files = parse_numstat(&diff(&["--numstat", "-z"])?);
         let statuses = parse_statuses(&diff(&["--name-status", "-z"])?);
-        let files = numstat
-            .into_iter()
-            .zip(statuses)
-            .map(|((added, removed, path), status)| FileStat {
-                status,
-                path,
-                added: added.unwrap_or(0),
-                removed: removed.unwrap_or(0),
-                binary: added.is_none(),
-            })
-            .collect();
+        for (file, status) in files.iter_mut().zip(statuses) {
+            file.status = status;
+        }
         Ok(Patch { text, files })
     }
 }
 
-/// `git diff --numstat -z` records as `(added, removed, path)`, counts are `None` for binary
-/// files (`-\t-\t`). Renames have an empty path field followed by the old and new paths.
-fn parse_numstat(numstat: &str) -> Vec<(Option<usize>, Option<usize>, String)> {
-    let mut records = Vec::new();
+/// `git diff --numstat -z` records, with `M` as status until `--name-status` fills it. Counts are
+/// `-\t-\t` for binary files. Renames have an empty path field followed by the old and new paths.
+fn parse_numstat(numstat: &str) -> Vec<FileStat> {
+    let mut files = Vec::new();
     let mut fields = numstat.split('\0');
     while let Some(record) = fields.next() {
         if record.is_empty() {
             continue;
         }
         let mut parts = record.splitn(3, '\t');
-        let added = parts.next().and_then(|n| n.parse().ok());
+        let added: Option<usize> = parts.next().and_then(|n| n.parse().ok());
         let removed = parts.next().and_then(|n| n.parse().ok());
         let path = parts.next().unwrap_or("");
-        let path = if path.is_empty() {
-            fields.next();
-            fields.next().unwrap_or("")
+        let (path, old_path) = if path.is_empty() {
+            let old = fields.next().unwrap_or("");
+            (fields.next().unwrap_or(""), Some(old.to_string()))
         } else {
-            path
+            (path, None)
         };
-        records.push((added, removed, path.to_string()));
+        files.push(FileStat {
+            status: 'M',
+            path: path.to_string(),
+            old_path,
+            added: added.unwrap_or(0),
+            removed: removed.unwrap_or(0),
+            binary: added.is_none(),
+        });
     }
-    records
+    files
 }
 
 /// One letter per file of `git diff --name-status -z`, in the same order as `--numstat`.
@@ -187,12 +195,25 @@ mod tests {
     #[test]
     fn numstat_records() {
         let numstat = "1\t2\tsrc/a.rs\0-\t-\timg.png\0-\t-\t\0old.bin\0new.bin\0";
+        let files = parse_numstat(numstat);
+        let summary: Vec<_> = files
+            .iter()
+            .map(|f| {
+                (
+                    f.path.as_str(),
+                    f.old_path.as_deref(),
+                    f.added,
+                    f.removed,
+                    f.binary,
+                )
+            })
+            .collect();
         assert_eq!(
-            parse_numstat(numstat),
+            summary,
             [
-                (Some(1), Some(2), "src/a.rs".to_string()),
-                (None, None, "img.png".to_string()),
-                (None, None, "new.bin".to_string()),
+                ("src/a.rs", None, 1, 2, false),
+                ("img.png", None, 0, 0, true),
+                ("new.bin", Some("old.bin"), 0, 0, true),
             ]
         );
     }

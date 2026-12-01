@@ -101,8 +101,8 @@ pub fn totals(files: &[FileStat]) -> String {
     )
 }
 
-/// One line per file, `git status` style, with a change bar.
-pub fn print_files(files: &[FileStat]) {
+/// One line per file, `git status` style, with a change bar. Files touching `outside` paths are flagged.
+pub fn print_files(files: &[FileStat], outside: &[&str]) {
     let path_width = files
         .iter()
         .map(|f| f.path.chars().count())
@@ -139,22 +139,26 @@ pub fn print_files(files: &[FileStat]) {
         }
         .apply_to(file.status);
         let path = format!("{:<path_width$}", file.path);
-        if file.binary {
-            println!("  {status}  {path}  {}", MUTED.apply_to("binary"));
-            continue;
-        }
-        let mut line = format!(
-            "  {status}  {path}  {}  {}",
-            GREEN.apply_to(format!("{:<added_width$}", format!("+{}", file.added))),
-            RED.apply_to(format!("{:<removed_width$}", format!("-{}", file.removed))),
-        );
-        let (added_bar, removed_bar) = (bar(file.added), bar(file.removed));
-        if added_bar + removed_bar > 0 {
-            line.push_str(&format!(
-                "  {}{}",
-                GREEN.apply_to("▪".repeat(added_bar)),
-                RED.apply_to("▪".repeat(removed_bar))
-            ));
+        let mut line = if file.binary {
+            format!("  {status}  {path}  {}", MUTED.apply_to("binary"))
+        } else {
+            let mut line = format!(
+                "  {status}  {path}  {}  {}",
+                GREEN.apply_to(format!("{:<added_width$}", format!("+{}", file.added))),
+                RED.apply_to(format!("{:<removed_width$}", format!("-{}", file.removed))),
+            );
+            let (added_bar, removed_bar) = (bar(file.added), bar(file.removed));
+            if added_bar + removed_bar > 0 {
+                line.push_str(&format!(
+                    "  {}{}",
+                    GREEN.apply_to("▪".repeat(added_bar)),
+                    RED.apply_to("▪".repeat(removed_bar))
+                ));
+            }
+            line
+        };
+        if file.paths().any(|path| outside.contains(&path)) {
+            line.push_str(&format!("  {}", RED.apply_to("✗ not allowed")));
         }
         println!("{line}");
     }

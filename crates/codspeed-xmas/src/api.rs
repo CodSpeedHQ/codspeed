@@ -24,6 +24,8 @@ pub struct ProjectInfo {
     pub repo: Option<String>,
     pub description: String,
     pub base_commit: String,
+    /// Globs of the paths a submission may touch
+    pub allowed_paths: Vec<String>,
     pub how_to_run: String,
 }
 
@@ -50,7 +52,7 @@ struct ErrorBody {
 }
 
 pub enum SubmitError {
-    ProtectedPaths(Vec<String>),
+    PathsNotAllowed(Vec<String>),
     DoesNotApply(String),
     Other(String),
 }
@@ -250,7 +252,7 @@ impl Api {
         }
         let body: ErrorBody = response.json().unwrap_or_default();
         Err(match body.error.as_deref() {
-            Some("PROTECTED_PATHS") => SubmitError::ProtectedPaths(body.paths),
+            Some("PATHS_NOT_ALLOWED") => SubmitError::PathsNotAllowed(body.paths),
             Some("PATCH_DOES_NOT_APPLY") => {
                 SubmitError::DoesNotApply(body.detail.unwrap_or_default())
             }
