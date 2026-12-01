@@ -3,3 +3,4 @@
 .codspeed
 compile_commands.json
 .cache
+/crates/codspeed-xmas/target
