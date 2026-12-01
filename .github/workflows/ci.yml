@@ -59,7 +59,7 @@ jobs:
       # Building the runner builds memtrack's vendored libbpf-sys with it.
       - uses: ./.github/actions/install-bpf-deps
         if: matrix.os == 'ubuntu-26.04'
-      - uses: j178/prek-action@4e14d07f9231acabce116ccfca13b13dd9755ece # v3.0.0
+      - uses: j178/prek-action@ffc18817213fd6a7359ef0c4a8f3bcbc1590bee2 # v3.1.2
         with:
           extra-args: --all-files
       - name: Check config schema is up to date
