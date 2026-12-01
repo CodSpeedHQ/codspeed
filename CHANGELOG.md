@@ -5,6 +5,21 @@
 
 
 
+## [5.8.1] - 2026-12-01
+
+### <!-- 1 -->🐛 Bug Fixes
+- Retry the installer's archive download by @fargito in [#640](https://github.com/CodSpeedHQ/runner/pull/640)
+- Retry the go-runner install by @fargito
+- Retry pinned downloads on any error status by @fargito
+- Remove runner FIFOs when the run ends by @not-matthias in [#636](https://github.com/CodSpeedHQ/runner/pull/636)
+
+### <!-- 2 -->🏗️ Refactor
+- Read callgraph failures from resultIssues by @fargito in [#638](https://github.com/CodSpeedHQ/runner/pull/638)
+
+### <!-- 7 -->⚙️ Internals
+- Bump the Rust toolchain from 1.88.0 to 1.100.0 (#632) by @adriencaccia in [#632](https://github.com/CodSpeedHQ/runner/pull/632)
+
+
 ## [5.8.0] - 2026-11-21
 
 ### <!-- 0 -->🚀 Features
@@ -1772,6 +1787,7 @@
 - Add linting components to the toolchain by @art049
 
 
+[5.8.1]: https://github.com/CodSpeedHQ/runner/compare/v5.8.0..v5.8.1
 [5.8.0]: https://github.com/CodSpeedHQ/runner/compare/v5.7.0..v5.8.0
 [5.7.0]: https://github.com/CodSpeedHQ/runner/compare/v5.6.3..v5.7.0
 [5.6.3]: https://github.com/CodSpeedHQ/runner/compare/v5.6.2..v5.6.3
