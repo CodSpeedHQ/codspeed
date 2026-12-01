@@ -5,6 +5,7 @@ use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 
 use crate::api::Api;
+use crate::ui::{self, BLUE, BOLD, DIM, MUTED};
 
 const POLL_INTERVAL: Duration = Duration::from_secs(5);
 const LOGIN_SESSION_MAX_DURATION: Duration = Duration::from_secs(5 * 60);
@@ -63,28 +64,46 @@ pub fn ensure_token(api: &Api) -> Result<String> {
 
     let session_id = api.create_login_session()?;
     let login_url = api.login_page_url(&session_id);
-    println!("Opening your browser to log in to CodSpeed: {login_url}");
+    println!();
+    ui::warning(BOLD.apply_to("Sign in to CodSpeed to continue"));
+    println!(
+        "  {} {}",
+        MUTED.apply_to("Your browser opens on:"),
+        BLUE.apply_to(&login_url)
+    );
+    println!();
     let _ = open::that(&login_url);
 
+    let spinner = ui::spinner(format!(
+        "Waiting for you in the browser  {}",
+        DIM.apply_to("ctrl+c to cancel")
+    ));
     let start = Instant::now();
     let token = loop {
         if start.elapsed() > LOGIN_SESSION_MAX_DURATION {
+            spinner.finish_and_clear();
             bail!("Login session expired, please try again");
         }
         std::thread::sleep(POLL_INTERVAL);
-        if let Some(token) = api.consume_login_session(&session_id)? {
-            break token;
+        match api.consume_login_session(&session_id) {
+            Ok(Some(token)) => break token,
+            Ok(None) => {}
+            Err(error) => {
+                spinner.finish_and_clear();
+                return Err(error);
+            }
         }
     };
+    spinner.finish_and_clear();
 
     let Some(user) = api.session(&token)? else {
         bail!("Login failed: CodSpeed returned an invalid token, please try again");
     };
     save_token(&token)?;
-    println!(
-        "Logged in as {} ({})",
-        user.login,
-        provider_name(&user.provider)
-    );
+    ui::success(format!(
+        "Signed in as {} {}",
+        BOLD.apply_to(format!("@{}", user.login)),
+        DIM.apply_to(format!("({})", provider_name(&user.provider)))
+    ));
     Ok(token)
 }

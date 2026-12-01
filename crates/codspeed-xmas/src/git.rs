@@ -4,7 +4,7 @@ use std::process::Command;
 use anyhow::{Context, Result, bail, ensure};
 
 pub const NOT_IN_PROJECT: &str =
-    "Not in a codspeed-xmas project: run codspeed-xmas init, then cd into a project";
+    "This folder is not an xMas project\nRun codspeed-xmas init, then cd into a project";
 
 /// Fails early with a clear message when the `git` binary is not available.
 pub fn ensure_git() -> Result<()> {
@@ -51,7 +51,17 @@ pub struct Project {
 #[derive(Debug)]
 pub struct Patch {
     pub text: String,
-    pub binary_paths: Vec<String>,
+    pub files: Vec<FileStat>,
+}
+
+#[derive(Debug, PartialEq)]
+pub struct FileStat {
+    /// `git diff --name-status` letter: `M`, `A`, `D`, `R`…
+    pub status: char,
+    pub path: String,
+    pub added: usize,
+    pub removed: usize,
+    pub binary: bool,
 }
 
 impl Project {
@@ -113,46 +123,83 @@ impl Project {
             args.push(&self.base_commit);
             git_with_env(&self.root, &args, &env)
         };
-        let text = diff(&[])?;
-        let numstat = diff(&["--numstat", "-z"])?;
-        Ok(Patch {
-            text,
-            binary_paths: parse_binary_paths(&numstat),
-        })
+        // Binary changes are encoded in the patch, so it applies on its own
+        let text = diff(&["--binary"])?;
+        let numstat = parse_numstat(&diff(&["--numstat", "-z"])?);
+        let statuses = parse_statuses(&diff(&["--name-status", "-z"])?);
+        let files = numstat
+            .into_iter()
+            .zip(statuses)
+            .map(|((added, removed, path), status)| FileStat {
+                status,
+                path,
+                added: added.unwrap_or(0),
+                removed: removed.unwrap_or(0),
+                binary: added.is_none(),
+            })
+            .collect();
+        Ok(Patch { text, files })
     }
 }
 
-/// Binary entries of `git diff --numstat -z` start with `-\t-\t`. Renames have an empty
-/// path field followed by the old and new paths.
-fn parse_binary_paths(numstat: &str) -> Vec<String> {
-    let mut paths = Vec::new();
+/// `git diff --numstat -z` records as `(added, removed, path)`, counts are `None` for binary
+/// files (`-\t-\t`). Renames have an empty path field followed by the old and new paths.
+fn parse_numstat(numstat: &str) -> Vec<(Option<usize>, Option<usize>, String)> {
+    let mut records = Vec::new();
     let mut fields = numstat.split('\0');
     while let Some(record) = fields.next() {
         if record.is_empty() {
             continue;
         }
         let mut parts = record.splitn(3, '\t');
-        let (added, path) = (parts.next(), parts.nth(1).unwrap_or(""));
+        let added = parts.next().and_then(|n| n.parse().ok());
+        let removed = parts.next().and_then(|n| n.parse().ok());
+        let path = parts.next().unwrap_or("");
         let path = if path.is_empty() {
             fields.next();
             fields.next().unwrap_or("")
         } else {
             path
         };
-        if added == Some("-") {
-            paths.push(path.to_string());
-        }
+        records.push((added, removed, path.to_string()));
     }
-    paths
+    records
+}
+
+/// One letter per file of `git diff --name-status -z`, in the same order as `--numstat`.
+/// Renames and copies (`R100`, `C75`) are followed by two paths instead of one.
+fn parse_statuses(name_status: &str) -> Vec<char> {
+    let mut statuses = Vec::new();
+    let mut fields = name_status.split('\0').filter(|field| !field.is_empty());
+    while let Some(status) = fields.next() {
+        let letter = status.chars().next().unwrap_or('M');
+        let path_count = if matches!(letter, 'R' | 'C') { 2 } else { 1 };
+        fields.nth(path_count - 1);
+        statuses.push(letter);
+    }
+    statuses
 }
 
 #[cfg(test)]
 mod tests {
-    use super::parse_binary_paths;
+    use super::{parse_numstat, parse_statuses};
 
     #[test]
-    fn binary_paths_from_numstat() {
+    fn numstat_records() {
         let numstat = "1\t2\tsrc/a.rs\0-\t-\timg.png\0-\t-\t\0old.bin\0new.bin\0";
-        assert_eq!(parse_binary_paths(numstat), ["img.png", "new.bin"]);
+        assert_eq!(
+            parse_numstat(numstat),
+            [
+                (Some(1), Some(2), "src/a.rs".to_string()),
+                (None, None, "img.png".to_string()),
+                (None, None, "new.bin".to_string()),
+            ]
+        );
+    }
+
+    #[test]
+    fn name_status_letters() {
+        let name_status = "M\0src/a.rs\0R087\0old.rs\0new.rs\0A\0added.rs\0D\0gone.rs\0";
+        assert_eq!(parse_statuses(name_status), ['M', 'R', 'A', 'D']);
     }
 }

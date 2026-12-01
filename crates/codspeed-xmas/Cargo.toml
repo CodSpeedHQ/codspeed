@@ -9,6 +9,8 @@ publish = false
 [dependencies]
 anyhow = { workspace = true }
 clap = { workspace = true }
+console = "0.16"
+ctrlc = "3.5"
 dialoguer = "0.12"
 dirs = "7"
 indicatif = "0.18"
