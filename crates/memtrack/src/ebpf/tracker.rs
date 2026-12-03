@@ -18,6 +18,11 @@ use typed_builder::TypedBuilder;
 /// First release with `bpf_loop`, which the stack copy runs in.
 const STACK_CAPTURE_MIN_KERNEL: KernelVersion = KernelVersion::new(5, 17);
 
+/// Bytes of user stack copied per captured call stack. CPython 3.14 on x86-64
+/// uses about 1 KiB of native stack per Python call, and offline unwinding
+/// cannot reach frames past the copy.
+const DEFAULT_STACK_BUDGET: u32 = 32 * 1024;
+
 /// Whether the running kernel can load the stack capture path. Older kernels
 /// would reject the whole skeleton with a raw verifier error instead.
 fn stack_capture_supported() -> bool {
@@ -54,7 +59,7 @@ pub struct TrackerOptions {
     #[builder(default = false)]
     pub stack_capture: bool,
     /// Maximum bytes of user stack to copy per captured call stack.
-    #[builder(default = 8192)]
+    #[builder(default = DEFAULT_STACK_BUDGET)]
     pub stack_budget: u32,
     /// Event and stack ring poll interval. Larger values let the rings fill,
     /// which is useful for exercising ring pressure on demand.
@@ -77,7 +82,7 @@ impl TrackerOptions {
                 std::env::var("CODSPEED_MEMTRACK_STACK_BUDGET")
                     .ok()
                     .and_then(|v| v.parse().ok())
-                    .unwrap_or(8192),
+                    .unwrap_or(DEFAULT_STACK_BUDGET),
             )
             .poll_interval_ms(
                 std::env::var("CODSPEED_MEMTRACK_POLL_INTERVAL_MS")

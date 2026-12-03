@@ -7,7 +7,7 @@ use rstest::rstest;
 
 #[test_with::env(GITHUB_ACTIONS)]
 #[rstest]
-#[case(8192)]
+#[case(32768)]
 #[case(u32::MAX)]
 #[test_log::test]
 fn skeleton_loads_at_stack_budget(#[case] budget: u32) {
