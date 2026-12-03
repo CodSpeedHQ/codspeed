@@ -1,6 +1,7 @@
 //! The stack copy budget is a frozen rodata constant, so the verifier's cost of
 //! the capture program scales with it. Loading at the default proves nothing
-//! about the maximum; both must load.
+//! about the maximum; both must load. Stack capture must be enabled: when it is
+//! off, the verifier prunes the capture path and the budget has no effect.
 use memtrack::{BpfVariant, MemtrackBpf, TrackerOptions};
 use rstest::rstest;
 
@@ -13,6 +14,7 @@ fn skeleton_loads_at_stack_budget(#[case] budget: u32) {
     for variant in [BpfVariant::Legacy, BpfVariant::Token] {
         let options = TrackerOptions::builder()
             .variant(Some(variant))
+            .stack_capture(true)
             .stack_budget(budget)
             .build();
         MemtrackBpf::new(&options).unwrap_or_else(|e| {
