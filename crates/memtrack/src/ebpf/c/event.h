@@ -14,9 +14,8 @@
 
 /* Largest user-stack copy one definition can carry. Every capture reserves
  * header + budget in the ring up front, so this bounds ring space held per
- * in-flight capture, per-capture copy cost, and the verifier work per load
- * (which scales with the frozen budget). The kernel itself allows records up
- * to the ring size; this is a policy cap. */
+ * in-flight capture and per-capture copy cost. The kernel itself allows
+ * records up to the ring size; this is a policy cap. */
 #define MEMTRACK_MAX_STACK_COPY (32 * 1024)
 
 /* Registers, indexed by the capturing architecture's DWARF register number

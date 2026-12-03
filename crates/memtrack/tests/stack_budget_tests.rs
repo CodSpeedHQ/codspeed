@@ -1,5 +1,5 @@
-//! The stack copy budget is a frozen rodata constant, so the verifier's cost of
-//! the capture program scales with it. Loading at the default proves nothing
+//! The stack copy budget is a frozen rodata constant, so the verifier checks
+//! the capture program against it. Loading at the default proves nothing
 //! about the maximum; both must load. Stack capture must be enabled: when it is
 //! off, the verifier prunes the capture path and the budget has no effect.
 use memtrack::{BpfVariant, MemtrackBpf, TrackerOptions};

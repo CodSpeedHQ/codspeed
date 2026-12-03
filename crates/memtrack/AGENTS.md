@@ -88,7 +88,7 @@ Env vars actually wired: `CODSPEED_MEMTRACK_BINARIES` (extra static-allocator bi
 
 ### Minimum kernel version
 
-The BPF object needs **Linux >= 5.11** with `CONFIG_DEBUG_INFO_BTF` (vmlinux BTF). Nothing below is gated or `set_autoload(false)`-able, so the verifier rejects the whole skeleton on older kernels. Per feature:
+The BPF object needs **Linux >= 5.13** with `CONFIG_DEBUG_INFO_BTF` (vmlinux BTF). Nothing below is gated or `set_autoload(false)`-able, so the verifier rejects the whole skeleton on older kernels. Per feature:
 
 | Feature | Used in | Kernel |
 |---|---|---|
@@ -101,10 +101,12 @@ The BPF object needs **Linux >= 5.11** with `CONFIG_DEBUG_INFO_BTF` (vmlinux BTF
 | `tracepoint/kmem/rss_stat` with `mm_id`/`curr` fields | `c/rss.bpf.h` | 5.5 |
 | `bpf_get_ns_current_pid_tgid` | `c/utils/variant.h` | 5.7 |
 | `BPF_MAP_TYPE_RINGBUF`, `bpf_ringbuf_*` | all event paths | 5.8 |
-| `bpf_get_current_task_btf` (sets the floor) | `c/process_tracking.bpf.h`, `c/rss.bpf.h`, `c/rmap.bpf.h` | 5.11 |
+| `bpf_get_current_task_btf` | `c/process_tracking.bpf.h`, `c/rss.bpf.h`, `c/rmap.bpf.h` | 5.11 |
+| `BPF_PSEUDO_FUNC` callback references (sets the floor; emitted for the `bpf_loop` callbacks, and older kernels reject them before dead code is pruned) | `c/stack_capture.bpf.h` | 5.13 |
 
 Gated on top of the floor:
 
+- Stack capture (`bpf_loop` in `c/stack_capture.bpf.h`, keeps the stack copy verifier cost flat in the budget): >= 5.17. Only verified when the frozen `capture_stacks_enabled` is set; `Tracker::with_options` turns capture off with a warning on older kernels.
 - rmap physical tracking (`src/ebpf/memtrack/rmap.rs`, `RmapSupport::for_version`): `Unsupported` < 6.8, PTE/PMD hooks 6.8–6.14, PUD hooks added at 6.15.
 - `Token` variant (`uprobe_multi` links, `c/memtrack_token.bpf.c`): >= 6.6; BPF token delegation itself needs 6.9. The `Legacy` variant (`perf_event_open` uprobes) is the fallback.
 - `folio` layout differences (`flags.f` >= 6.18, `_folio_order` < 6.6) are probed with `bpf_core_field_exists` in `c/utils/folio.h`.

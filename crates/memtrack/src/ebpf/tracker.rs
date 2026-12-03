@@ -3,6 +3,7 @@ use crate::ebpf::poller::POLL_INTERVAL_MS;
 use crate::ebpf::spawn::{resume, spawn_stopped, wrap_stopped};
 use crate::ebpf::stacks::StackCaptureFailureStats;
 use crate::ebpf::{BpfVariant, MemtrackBpf, OwnershipMaps};
+use crate::kernel::KernelVersion;
 use crate::perf_mappings::PerfMappingPoller;
 use crate::prelude::*;
 use crate::session::Session;
@@ -13,6 +14,27 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc;
 use typed_builder::TypedBuilder;
+
+/// First release with `bpf_loop`, which the stack copy runs in.
+const STACK_CAPTURE_MIN_KERNEL: KernelVersion = KernelVersion::new(5, 17);
+
+/// Whether the running kernel can load the stack capture path. Older kernels
+/// would reject the whole skeleton with a raw verifier error instead.
+fn stack_capture_supported() -> bool {
+    match KernelVersion::current() {
+        Ok(version) if version >= STACK_CAPTURE_MIN_KERNEL => true,
+        Ok(version) => {
+            warn!(
+                "Kernel {version} cannot capture allocation stacks (needs >= {STACK_CAPTURE_MIN_KERNEL}); memory flamegraphs are disabled"
+            );
+            false
+        }
+        Err(e) => {
+            warn!("Failed to read the kernel version, memory flamegraphs are disabled: {e:#}");
+            false
+        }
+    }
+}
 
 #[derive(Debug, Clone, Copy, TypedBuilder)]
 pub struct TrackerOptions {
@@ -94,7 +116,8 @@ impl Tracker {
     }
 
     /// Create a tracker from an explicit probe selection rather than the environment.
-    pub fn with_options(options: TrackerOptions) -> Result<Self> {
+    pub fn with_options(mut options: TrackerOptions) -> Result<Self> {
+        options.stack_capture = options.stack_capture && stack_capture_supported();
         let bpf = MemtrackBpf::new(&options)?;
         Self::build(bpf, options)
     }
