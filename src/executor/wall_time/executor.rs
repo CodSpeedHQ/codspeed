@@ -224,6 +224,22 @@ async fn run_with_profiler(
     requires_sudo: bool,
     benchmark_state: &OnceCell<(FifoBenchmarkData, ExecutionTimestamps)>,
 ) -> Result<std::process::ExitStatus> {
+    #[cfg(target_os = "linux")]
+    {
+        const LIMIT_PATH: &str = "/proc/sys/kernel/perf_event_max_sample_rate";
+        let requested = config.walltime_sampling_rate_hz;
+        if let Ok(contents) = std::fs::read_to_string(LIMIT_PATH)
+            && let Ok(limit) = contents.trim().parse::<u32>()
+        {
+            let effective = profiler.kernel_sampling_rate(requested);
+            if requested > limit || effective > limit {
+                anyhow::bail!(
+                    "Cannot use --walltime-sampling-rate={requested}: requested {requested} Hz, effective {effective} Hz, host limit {limit} Hz ({LIMIT_PATH}). Choose a lower rate."
+                );
+            }
+        }
+    }
+
     let wrapped = profiler
         .wrap_command(cmd_builder, config, profile_folder, requires_sudo)
         .await?;
