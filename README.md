@@ -1,14 +1,9 @@
 <!-- xMas Performance Challenge banner: remove after Dec 31, 2026 -->
 <p align="center">
   <a href="https://xmas.codspeed.io/?utm_source=github&utm_medium=readme-banner&utm_campaign=xmas-launch">
-    <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="./assets/xmas-banner-dark.png">
-      <source media="(prefers-color-scheme: light)" srcset="./assets/xmas-banner-light.png">
-      <img alt="xMas Performance Challenge: now live, $20,000 in prizes, ends Dec 31. Join in" src="./assets/xmas-banner-light.png" width="900px">
-    </picture>
+    <img alt="xMas Performance Challenge by CodSpeed: make open source faster. Dec 1 to Dec 31, $20,000 in total prizes" src="./assets/xmas-banner.png" width="100%">
   </a>
 </p>
-
 <p align="center">
   <a href="https://codspeed.io/?utm_source=codspeed&utm_medium=readme">
     <picture>
