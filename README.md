@@ -1,11 +1,11 @@
 <!-- xMas Performance Challenge banner: remove after Dec 31, 2026 -->
-<p align="center"><sub>The xMas Performance Challenge CLI lives in this repo: <a href="./crates/codspeed-xmas"><code>crates/codspeed-xmas</code></a></sub></p>
-
 <p align="center">
   <a href="https://xmas.codspeed.io/?utm_source=github&utm_medium=readme-banner&utm_campaign=xmas-launch">
     <img alt="xMas Performance Challenge by CodSpeed: make open source faster. $20,000 in prizes. Monty, dav2d, swc-next and more. Entries close Dec 31" src="./assets/xmas-banner.png" width="100%">
   </a>
 </p>
+
+<p align="center"><sub>The xMas Performance Challenge CLI lives in this repo: <a href="./crates/codspeed-xmas"><code>crates/codspeed-xmas</code></a></sub></p>
 
 <hr>
 
