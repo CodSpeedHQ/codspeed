@@ -178,18 +178,22 @@ export default defineConfig({
 });
 ```
 
-3. Create benchmark file:
+3. Create benchmark file. Vitest 5 declares benchmarks through the `bench` test-context fixture; it no longer exports a top-level `bench()`:
 
 ```typescript
 // bench/my.bench.ts
-import { bench, describe } from "vitest";
+import { describe, test } from "vitest";
 
 describe("my module", () => {
-  bench("my function", () => {
-    myFunction();
+  test("my function", async ({ bench }) => {
+    await bench("my function", () => {
+      myFunction();
+    }).run();
   });
 });
 ```
+
+To compare variants in one test, pass several registrations to `await bench.compare(bench("a", fnA), bench("b", fnB))`. On Vitest 3 and 4, use the top-level export instead: `import { bench, describe } from "vitest"` and call `bench("my function", () => { myFunction(); })` directly inside `describe`. Check the installed Vitest major before picking a form.
 
 4. Run:
 
