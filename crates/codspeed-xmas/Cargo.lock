@@ -227,6 +227,7 @@ dependencies = [
  "jiff",
  "open",
  "reqwest",
+ "semver",
  "serde",
  "serde_json",
  "tempfile",
