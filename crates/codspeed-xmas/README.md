@@ -28,7 +28,7 @@ codspeed-xmas status              # list the files that would be submitted
 codspeed-xmas diff                # print the patch that would be submitted (diff > changes.patch to save it)
 codspeed-xmas submit              # submit your changes
 codspeed-xmas submissions         # list your submissions and their status
-codspeed-xmas guide               # recall what you can change, how to run the benchmarks and submit
+codspeed-xmas guide               # recall what you can change, what is not allowed, how to run the benchmarks and submit
 ```
 
 A project is named by its slug or its repository: `codspeed-xmas init pydantic/monty` and

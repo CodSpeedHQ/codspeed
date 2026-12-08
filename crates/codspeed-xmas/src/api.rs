@@ -32,6 +32,16 @@ pub struct ProjectInfo {
     /// GitHub's name of the main language, `Rust`. Absent from backends that predate it.
     #[serde(default)]
     pub language: Option<String>,
+    /// What invalidated submissions did that is not allowed. Absent from backends that predate it.
+    #[serde(default)]
+    pub forbidden: Vec<Forbidden>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct Forbidden {
+    pub text: String,
+    /// Day it was ruled, `2026-12-08`
+    pub since: String,
 }
 
 impl ProjectInfo {

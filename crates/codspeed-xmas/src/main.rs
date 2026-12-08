@@ -28,7 +28,7 @@ enum Command {
     Submit,
     /// List your submissions to the current project
     Submissions,
-    /// Recall how to work on the current project: what you can change, how to run and submit
+    /// Recall how to work on the current project: what you can change, what is not allowed, how to run and submit
     Guide,
 }
 
