@@ -219,6 +219,21 @@ fn print_guide(project: &ProjectInfo) {
         MUTED.apply_to("A submission that touches any other file is refused.")
     );
     println!();
+    if !project.forbidden.is_empty() {
+        println!("  {}", BOLD.apply_to("Not allowed"));
+        for forbidden in &project.forbidden {
+            println!(
+                "    {}  {}",
+                forbidden.text,
+                DIM.apply_to(format!("since {}", forbidden.since))
+            );
+        }
+        println!(
+            "  {}",
+            MUTED.apply_to("Submissions that do any of these are taken off the leaderboard.")
+        );
+        println!();
+    }
     println!("  {}", BOLD.apply_to("Run the benchmarks"));
     for line in project.how_to_run.lines() {
         println!("    {line}");
