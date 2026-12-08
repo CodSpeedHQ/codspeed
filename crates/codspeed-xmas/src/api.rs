@@ -29,6 +29,16 @@ pub struct ProjectInfo {
     /// Globs of the paths a submission may touch
     pub allowed_paths: Vec<String>,
     pub how_to_run: String,
+    /// GitHub's name of the main language, `Rust`. Absent from backends that predate it.
+    #[serde(default)]
+    pub language: Option<String>,
+}
+
+impl ProjectInfo {
+    /// `owner/name` when the backend knows the repository, the slug otherwise.
+    pub fn display_name(&self) -> &str {
+        self.repo.as_deref().unwrap_or(&self.slug)
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -154,6 +164,11 @@ impl Api {
     /// The xmas login page, which hands the session to CodSpeed to sign in and authorize this CLI.
     pub fn login_page_url(&self, session_id: &str) -> String {
         format!("{}/login?request={session_id}", self.xmas_url)
+    }
+
+    /// The project's page on the site.
+    pub fn project_page_url(&self, slug: &str) -> String {
+        format!("{}/projects/{slug}", self.xmas_url)
     }
 
     pub fn consume_login_session(&self, session_id: &str) -> Result<Option<String>> {

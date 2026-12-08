@@ -3,8 +3,7 @@
 use std::fmt::Display;
 use std::time::Duration;
 
-use console::{Style, style};
-use dialoguer::theme::ColorfulTheme;
+use console::Style;
 use indicatif::{ProgressBar, ProgressStyle};
 
 use crate::git::FileStat;
@@ -60,23 +59,6 @@ pub fn spinner(message: impl Into<String>) -> ProgressBar {
         .with_message(message.into());
     spinner.enable_steady_tick(Duration::from_millis(90));
     spinner
-}
-
-/// Prompt theme matching the palette. dialoguer draws on stderr.
-pub fn prompt_theme() -> ColorfulTheme {
-    ColorfulTheme {
-        prompt_prefix: style("❯".to_string()).for_stderr().color256(209),
-        success_prefix: style("✓".to_string()).for_stderr().color256(79),
-        error_prefix: style("✗".to_string()).for_stderr().color256(203),
-        active_item_prefix: style("❯".to_string()).for_stderr().color256(209),
-        checked_item_prefix: style("◉".to_string()).for_stderr().color256(79),
-        unchecked_item_prefix: style("○".to_string()).for_stderr().color256(243),
-        active_item_style: Style::new().for_stderr().bold(),
-        hint_style: Style::new().for_stderr().color256(243),
-        values_style: Style::new().for_stderr().color256(117),
-        defaults_style: Style::new().for_stderr().color256(117),
-        ..ColorfulTheme::default()
-    }
 }
 
 pub fn size(bytes: usize) -> String {
