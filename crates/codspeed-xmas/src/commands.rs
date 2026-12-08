@@ -4,7 +4,6 @@ use std::time::Instant;
 
 use anyhow::{Context, Result, bail};
 use console::{Key, Term};
-use dialoguer::MultiSelect;
 use globset::{GlobBuilder, GlobSet, GlobSetBuilder};
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
@@ -12,6 +11,7 @@ use jiff::tz::TimeZone;
 use crate::api::{Api, MAX_PATCH_BYTES, ProjectInfo, Submission, SubmitError};
 use crate::auth::ensure_token;
 use crate::git::{Patch, Project, ensure_git, git};
+use crate::picker;
 use crate::ui::{self, BLUE, BOLD, DIM, GREEN, MUTED, ORANGE, RED};
 
 pub fn init(names: Vec<String>) -> Result<()> {
@@ -27,27 +27,9 @@ pub fn init(names: Vec<String>) -> Result<()> {
         if !std::io::stdin().is_terminal() {
             bail!("No project given: pass the projects, e.g. codspeed-xmas init <PROJECT>...");
         }
-        let width = projects
-            .iter()
-            .map(|p| display_name(p).chars().count())
-            .max()
-            .unwrap_or(0);
-        let columns = Term::stderr().size().1 as usize;
-        let items: Vec<String> = projects
-            .iter()
-            .map(|p| {
-                picker_item(
-                    &format!("{:<width$}", display_name(p)),
-                    &p.description,
-                    columns,
-                )
-            })
-            .collect();
-        let indexes = MultiSelect::with_theme(&ui::prompt_theme())
-            .with_prompt("Pick projects (space to toggle, enter to confirm)")
-            .items(&items)
-            .interact()
-            .context("Project selection failed")?;
+        let Some(indexes) = picker::pick(&projects)? else {
+            std::process::exit(130);
+        };
         indexes.into_iter().map(|i| &projects[i]).collect()
     } else {
         names
@@ -69,59 +51,123 @@ pub fn init(names: Vec<String>) -> Result<()> {
     };
 
     let cwd = std::env::current_dir().context("Failed to read the current directory")?;
-    for project in selected {
+    if let [project] = selected[..] {
         println!();
-        create_project(&api, &token, &cwd, project)?;
+        if create_project(&api, &token, &cwd, project)? {
+            println!();
+            print_guide(project);
+            ui::next(format!("cd {}", project.slug), "and make it faster");
+        }
+        println!();
+        return Ok(());
+    }
+
+    // Several projects: one after the other, then where to start instead of every guide
+    let count = selected.len();
+    let mut ready = Vec::new();
+    for (i, project) in selected.into_iter().enumerate() {
+        println!();
+        println!(
+            "  {} {}",
+            ORANGE.apply_to(format!("[{}/{count}]", i + 1)),
+            BLUE.apply_to(project.display_name())
+        );
+        if create_project(&api, &token, &cwd, project)? {
+            ready.push(project);
+        }
+    }
+    if !ready.is_empty() {
+        println!();
+        print_ready(&api, &cwd, &ready);
     }
     println!();
     Ok(())
 }
 
-/// dialoguer sizes items by their byte length, escapes included, and clears one more line per terminal
-/// width an item spans on every redraw, eating the lines above the prompt. Keep the whole item within
-/// that width; the margin covers the item prefix.
-fn picker_item(name: &str, description: &str, columns: usize) -> String {
-    let max = columns.saturating_sub(4);
-    let head = format!("{}  ", BLUE.for_stderr().apply_to(name));
-    if head.len() > max {
-        return truncate_bytes(name.trim_end(), max);
-    }
-    let escapes = MUTED.for_stderr().apply_to("x").to_string().len() - 1;
-    let description = truncate_bytes(description, max.saturating_sub(head.len() + escapes));
-    if description.is_empty() {
-        return head.trim_end().to_string();
-    }
-    format!("{head}{}", MUTED.for_stderr().apply_to(description))
-}
-
-/// `text` cut to at most `max` bytes with a trailing `…`, or empty when even that does not fit.
-fn truncate_bytes(text: &str, max: usize) -> String {
-    if text.len() <= max {
-        return text.to_string();
-    }
-    let tail = "…";
-    let end = text
-        .char_indices()
-        .map(|(i, _)| i)
-        .take_while(|&i| i + tail.len() <= max)
-        .last()
+/// The end of a multi-project init: the folders, then how to start on the first and move to the next.
+fn print_ready(api: &Api, cwd: &Path, ready: &[&ProjectInfo]) {
+    let first = ready[0];
+    ui::success(format!(
+        "{}  {}",
+        BOLD.apply_to(format!("{} projects ready", ready.len())),
+        MUTED.apply_to("each is measured and ranked on its own")
+    ));
+    let width = ready
+        .iter()
+        .map(|p| p.display_name().chars().count())
+        .max()
         .unwrap_or(0);
-    if end == 0 {
-        return String::new();
+    for project in ready {
+        println!(
+            "  {}  ./{}",
+            BLUE.apply_to(format!("{:<width$}", project.display_name())),
+            project.slug
+        );
     }
-    format!("{}{tail}", text[..end].trim_end())
+
+    println!();
+    println!("  {}", DIM.apply_to("Next"));
+    println!(
+        "  {} {}",
+        BOLD.apply_to("Go start working on"),
+        BLUE.apply_to(first.display_name())
+    );
+    println!(
+        "  {}  {}",
+        MUTED.apply_to("Cloned into"),
+        home_relative(&cwd.join(&first.slug))
+    );
+    println!();
+    let cd = format!("cd {}", first.slug);
+    for (command, hint) in [
+        (cd.as_str(), "go into your copy"),
+        (
+            "codspeed-xmas guide",
+            "read the guide first: what you can change, how to run the benchmarks",
+        ),
+    ] {
+        println!(
+            "  {} {}  {}",
+            ORANGE.apply_to("❯"),
+            BOLD.apply_to(format!("{command:<19}")),
+            DIM.apply_to(hint)
+        );
+    }
+    println!(
+        "    {}  {}",
+        DIM.apply_to("or online"),
+        BLUE.apply_to(api.project_page_url(&first.slug))
+    );
+    println!();
+    let mut then = format!(
+        "  {} codspeed-xmas diff {} codspeed-xmas submit",
+        DIM.apply_to("then"),
+        DIM.apply_to("·")
+    );
+    if let Some(second) = ready.get(1) {
+        then.push_str(&format!(
+            "  {} cd ../{}",
+            DIM.apply_to("· next project:"),
+            second.slug
+        ));
+    }
+    println!("{then}");
 }
 
-/// `owner/name` when the backend knows the repository, the slug otherwise.
-fn display_name(project: &ProjectInfo) -> &str {
-    project.repo.as_deref().unwrap_or(&project.slug)
+/// `~/code/monty` for a path under the home directory.
+fn home_relative(path: &Path) -> String {
+    match dirs::home_dir().and_then(|home| path.strip_prefix(home).ok().map(Path::to_owned)) {
+        Some(rest) => format!("~/{}", rest.display()),
+        None => path.display().to_string(),
+    }
 }
 
 fn short_commit(commit: &str) -> &str {
     commit.get(..7).unwrap_or(commit)
 }
 
-fn create_project(api: &Api, token: &str, cwd: &Path, project: &ProjectInfo) -> Result<()> {
+/// Downloads the project into `./<slug>`. False when that folder already exists.
+fn create_project(api: &Api, token: &str, cwd: &Path, project: &ProjectInfo) -> Result<bool> {
     let slug = &project.slug;
     let dest = cwd.join(slug);
     if dest.exists() {
@@ -129,10 +175,10 @@ fn create_project(api: &Api, token: &str, cwd: &Path, project: &ProjectInfo) -> 
             "{} already exists, skipped",
             BOLD.apply_to(format!("./{slug}"))
         ));
-        return Ok(());
+        return Ok(false);
     }
 
-    let name = display_name(project);
+    let name = project.display_name();
     let spinner = ui::spinner(format!("Downloading {}…", BLUE.apply_to(name)));
     let url = api.bundle_url(token, slug)?;
     let mut bundle = tempfile::Builder::new()
@@ -159,10 +205,7 @@ fn create_project(api: &Api, token: &str, cwd: &Path, project: &ProjectInfo) -> 
         "Private copy ready in {}",
         BOLD.apply_to(format!("./{slug}"))
     ));
-    println!();
-    print_guide(project);
-    ui::next(format!("cd {slug}"), "and make it faster");
-    Ok(())
+    Ok(true)
 }
 
 /// What a participant needs to work on a project: what to change, how to measure it, how to submit.
@@ -209,7 +252,7 @@ pub fn guide() -> Result<()> {
     let projects = api.projects(&token)?;
     let info = project_info(&projects, &project.slug)?;
     println!();
-    ui::header(display_name(info));
+    ui::header(info.display_name());
     println!();
     print_guide(info);
     println!();
