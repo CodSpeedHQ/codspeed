@@ -172,15 +172,46 @@ impl Api {
     /// Request to the xmas backend. `VERCEL_AUTOMATION_BYPASS_SECRET` gets it through Vercel's
     /// deployment protection on preview deployments.
     fn xmas_request(&self, method: Method, path: &str, token: &str) -> RequestBuilder {
+        self.xmas_public_request(method, path).bearer_auth(token)
+    }
+
+    fn xmas_public_request(&self, method: Method, path: &str) -> RequestBuilder {
         let mut request = self
             .http
             .request(method, format!("{}{path}", self.xmas_url))
-            .timeout(API_TIMEOUT)
-            .bearer_auth(token);
+            .timeout(API_TIMEOUT);
         if let Some(secret) = &self.protection_bypass {
             request = request.header("x-vercel-protection-bypass", secret);
         }
         request
+    }
+
+    /// Version of the newest CLI release.
+    pub fn latest_cli_version(&self) -> Result<String> {
+        #[derive(Deserialize)]
+        struct Latest {
+            version: String,
+        }
+        let latest: Latest = self
+            .xmas_public_request(Method::GET, "/api/cli/latest")
+            .send()
+            .and_then(Response::error_for_status)
+            .context("Failed to reach the xmas backend")?
+            .json()
+            .context("Invalid response from the xmas backend")?;
+        Ok(latest.version)
+    }
+
+    /// The command that installs the latest release over this one.
+    pub fn install_command(&self) -> String {
+        if cfg!(windows) {
+            format!(
+                "powershell -ExecutionPolicy Bypass -c \"irm {}/install.ps1 | iex\"",
+                self.xmas_url
+            )
+        } else {
+            format!("curl -fsSL {}/install.sh | sh", self.xmas_url)
+        }
     }
 
     fn xmas_get<T: DeserializeOwned>(&self, token: &str, path: &str) -> Result<T> {

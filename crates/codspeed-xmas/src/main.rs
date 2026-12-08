@@ -2,6 +2,7 @@ use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
 use codspeed_xmas::commands;
+use codspeed_xmas::update::UpdateCheck;
 use console::{Term, style};
 
 /// Take part in CodSpeed's xMas Performance Challenge.
@@ -38,7 +39,9 @@ fn main() -> ExitCode {
         let _ = Term::stdout().show_cursor();
         std::process::exit(130);
     });
-    let result = match Cli::parse().command {
+    let command = Cli::parse().command;
+    let update = UpdateCheck::start();
+    let result = match command {
         Command::Init { projects } => commands::init(projects),
         Command::Diff => commands::diff(),
         Command::Submit => commands::submit(),
@@ -46,12 +49,16 @@ fn main() -> ExitCode {
         Command::Guide => commands::guide(),
         Command::Status => commands::status(),
     };
+    // Before the error, which stays the last thing printed
+    let notified = update.report();
     match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             let message = format!("{error:#}");
             let (first, rest) = message.split_once('\n').unwrap_or((&message, ""));
-            eprintln!();
+            if !notified {
+                eprintln!();
+            }
             eprintln!(
                 "  {} {}",
                 style("✗").for_stderr().color256(203),
