@@ -4,7 +4,7 @@ use crate::executor::ExecutorName;
 use crate::prelude::*;
 use crate::run_environment::{RepositoryProvider, RunEnvironment};
 use console::style;
-use gql_client::{Client as GQLClient, ClientConfig};
+use gql_client::{Client as GQLClient, ClientConfig, GraphQLError};
 use nestify::nest;
 use serde::{Deserialize, Serialize};
 
@@ -401,6 +401,14 @@ struct SessionAndRepositoryOverviewData {
     repository_overview: Option<RepositoryOverviewPayload>,
 }
 
+/// `extensions` of a `REPOSITORY_REDIRECT` error: the slug the repository is
+/// stored under.
+#[derive(Deserialize)]
+struct RepositoryRedirect {
+    owner: String,
+    name: String,
+}
+
 pub struct SessionAndRepositoryOverview {
     pub session: SessionPayload,
     pub repository_overview: Option<RepositoryOverviewPayload>,
@@ -444,6 +452,10 @@ impl CodSpeedAPIClient {
     /// round-trip. Used by `auth status` (with a detected git remote) and
     /// the up-front check in `run`/`exec`.
     ///
+    /// A slug in another casing, or the old slug of a moved repository, gets
+    /// a `REPOSITORY_REDIRECT` error carrying the stored slug: the lookup is
+    /// retried once with it.
+    ///
     /// `repositoryOverview` is nullable in the schema, so a missing
     /// repository surfaces as `repository_overview: None` on the success
     /// path. The server still returns a `REPOSITORY_NOT_FOUND` error in
@@ -452,18 +464,25 @@ impl CodSpeedAPIClient {
     /// error and treat the call as successful for the session's purposes.
     pub async fn session_and_repository_overview(
         &self,
-        vars: SessionAndRepositoryOverviewVars,
+        mut vars: SessionAndRepositoryOverviewVars,
     ) -> std::result::Result<SessionAndRepositoryOverview, SessionAndRepositoryOverviewError> {
-        let response = self
-            .gql_client
-            .query_with_vars_unwrap::<
-                SessionAndRepositoryOverviewData,
-                SessionAndRepositoryOverviewVars,
-            >(
-                include_str!("queries/SessionAndRepositoryOverview.gql"),
-                vars,
-            )
-            .await;
+        let mut response = self.query_session_and_repository_overview(&vars).await;
+        if let Err(err) = &response
+            && let Some(redirect) = err.extensions::<RepositoryRedirect>("REPOSITORY_REDIRECT")
+        {
+            let redirect = redirect.map_err(|err| {
+                SessionAndRepositoryOverviewError::Other(anyhow!(
+                    "Failed to deserialize the repository redirect: {err}"
+                ))
+            })?;
+            debug!(
+                "Repository {}/{} is stored on CodSpeed as {}/{}",
+                vars.owner, vars.name, redirect.owner, redirect.name
+            );
+            vars.owner = redirect.owner;
+            vars.name = redirect.name;
+            response = self.query_session_and_repository_overview(&vars).await;
+        }
         match response {
             Ok(data) => Ok(SessionAndRepositoryOverview {
                 session: data.session,
@@ -493,6 +512,18 @@ impl CodSpeedAPIClient {
                 "Failed to validate token and repository: {err}"
             ))),
         }
+    }
+
+    async fn query_session_and_repository_overview(
+        &self,
+        vars: &SessionAndRepositoryOverviewVars,
+    ) -> std::result::Result<SessionAndRepositoryOverviewData, GraphQLError> {
+        self.gql_client
+            .query_with_vars_unwrap::<SessionAndRepositoryOverviewData, _>(
+                include_str!("queries/SessionAndRepositoryOverview.gql"),
+                vars,
+            )
+            .await
     }
 
     pub async fn create_login_session(&self) -> Result<CreateLoginSessionPayload> {
@@ -604,5 +635,96 @@ impl CodSpeedAPIClient {
     #[cfg(test)]
     pub fn create_test_client_with_url(api_url: String) -> Self {
         Self::new(Authentication::Tokenless, api_url)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::mock_http_server::{self, response};
+    use serde_json::{Value, json};
+
+    fn repository_redirect() -> Vec<u8> {
+        let body = json!({
+            "data": { "session": { "user": null }, "repositoryOverview": null },
+            "errors": [{
+                "message": "Repository is at PyO3/pyo3",
+                "extensions": { "code": "REPOSITORY_REDIRECT", "owner": "PyO3", "name": "pyo3" },
+            }],
+        });
+        response(200, "", body.to_string())
+    }
+
+    fn lowercase_slug() -> SessionAndRepositoryOverviewVars {
+        SessionAndRepositoryOverviewVars {
+            owner: "pyo3".into(),
+            name: "pyo3".into(),
+            provider: Some(RepositoryProvider::GitHub),
+        }
+    }
+
+    #[tokio::test]
+    async fn follows_a_repository_redirect_to_the_stored_slug() {
+        let found = json!({
+            "data": {
+                "session": { "user": null },
+                "repositoryOverview": {
+                    "owner": "PyO3",
+                    "name": "pyo3",
+                    "provider": "GITHUB",
+                    "hasWriteAccess": true,
+                },
+            },
+        });
+        let (url, requests) = mock_http_server::spawn_scripted(vec![
+            repository_redirect(),
+            response(200, "", found.to_string()),
+        ]);
+        let client = CodSpeedAPIClient::create_test_client_with_url(url);
+
+        let Ok(result) = client
+            .session_and_repository_overview(lowercase_slug())
+            .await
+        else {
+            panic!("the redirect should be followed");
+        };
+
+        let overview = result.repository_overview.unwrap();
+        assert_eq!(
+            (overview.owner.as_str(), overview.name.as_str()),
+            ("PyO3", "pyo3")
+        );
+        let variables: Vec<Value> = requests
+            .try_iter()
+            .map(|request| {
+                serde_json::from_slice::<Value>(&request.body).unwrap()["variables"].take()
+            })
+            .collect();
+        assert_eq!(
+            variables,
+            [
+                json!({ "owner": "pyo3", "name": "pyo3", "provider": "GITHUB" }),
+                json!({ "owner": "PyO3", "name": "pyo3", "provider": "GITHUB" }),
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn follows_a_single_repository_redirect() {
+        let (url, _) =
+            mock_http_server::spawn_scripted(vec![repository_redirect(), repository_redirect()]);
+        let client = CodSpeedAPIClient::create_test_client_with_url(url);
+
+        let Err(SessionAndRepositoryOverviewError::Other(err)) = client
+            .session_and_repository_overview(lowercase_slug())
+            .await
+        else {
+            panic!("a second redirect should fail the lookup");
+        };
+
+        assert!(
+            err.to_string().contains("Repository is at PyO3/pyo3"),
+            "unexpected error: {err}"
+        );
     }
 }

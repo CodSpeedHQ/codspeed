@@ -48,7 +48,7 @@ simplelog = { version = "0.12.2", default-features = false, features = ["termcol
 tempfile = { workspace = true }
 git2 = "0.21"
 nestify = "0.3.3"
-gql_client = { git = "https://github.com/CodSpeedHQ/gql-client-rs", rev = "c269153c495b9e4eded1b17c351d499ce43ee516" }
+gql_client = { git = "https://github.com/CodSpeedHQ/gql-client-rs", rev = "27c6793eede6d7c311b8e9afc4f56c48982c0077" }
 serde_yaml = "0.9.34"
 sysinfo = { version = "0.37", features = ["serde"] }
 indicatif = "0.18"

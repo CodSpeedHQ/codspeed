@@ -1520,7 +1520,7 @@ checksum = "0cc23270f6e1808e30a928bdc84dea0b9b4136a8bc82338574f23baf47bbd280"
 [[package]]
 name = "gql_client"
 version = "1.0.7"
-source = "git+https://github.com/CodSpeedHQ/gql-client-rs?rev=c269153c495b9e4eded1b17c351d499ce43ee516#c269153c495b9e4eded1b17c351d499ce43ee516"
+source = "git+https://github.com/CodSpeedHQ/gql-client-rs?rev=27c6793eede6d7c311b8e9afc4f56c48982c0077#27c6793eede6d7c311b8e9afc4f56c48982c0077"
 dependencies = [
  "log",
  "reqwest 0.13.3",
