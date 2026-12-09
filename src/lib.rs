@@ -8,6 +8,8 @@ mod executor;
 mod instruments;
 mod local_logger;
 pub mod logger;
+#[cfg(test)]
+mod mock_http_server;
 mod prelude;
 mod project_config;
 mod request_client;

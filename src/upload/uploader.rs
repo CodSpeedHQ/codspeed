@@ -411,6 +411,7 @@ pub async fn upload(
 mod tests {
     use crate::{
         api_client::CodSpeedAPIClient,
+        mock_http_server::{self, response},
         upload::{MultipartUpload, ProfileArchiveMetadata},
     };
     use temp_env::async_with_vars;
@@ -495,51 +496,12 @@ mod tests {
 
     const EXPECTED_ATTEMPTS: usize = crate::request_client::UPLOAD_RETRY_COUNT as usize + 1;
 
-    /// Answers `503` to each of the next `max_conns` connections, then exits. Returns
-    /// the base URL, a counter of connections received, and the server's join handle.
-    fn spawn_mock_returning_503(
-        max_conns: usize,
-    ) -> (
-        String,
-        std::sync::Arc<std::sync::atomic::AtomicUsize>,
-        std::thread::JoinHandle<()>,
-    ) {
-        use std::io::{Read, Write};
-        use std::net::TcpListener;
-        use std::sync::Arc;
-        use std::sync::atomic::{AtomicUsize, Ordering};
-
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let url = format!("http://{}", listener.local_addr().unwrap());
-        let hits = Arc::new(AtomicUsize::new(0));
-
-        let hits_loop = hits.clone();
-        let handle = std::thread::spawn(move || {
-            for stream in listener.incoming().take(max_conns) {
-                let Ok(mut stream) = stream else { continue };
-                hits_loop.fetch_add(1, Ordering::SeqCst);
-                let mut buf = [0u8; 2048];
-                let _ = stream.read(&mut buf);
-                let body = "transient";
-                let resp = format!(
-                    "HTTP/1.1 503 Service Unavailable\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-                    body.len(),
-                    body
-                );
-                let _ = stream.write_all(resp.as_bytes());
-            }
-        });
-
-        (url, hits, handle)
-    }
-
     /// `with_upload_retry` retries transient failures itself, since `STREAMING_CLIENT`
     /// has no retry middleware.
     #[tokio::test]
     async fn part_upload_is_retried() {
-        use std::sync::atomic::Ordering;
-
-        let (url, hits, server) = spawn_mock_returning_503(EXPECTED_ATTEMPTS);
+        let (url, requests) =
+            mock_http_server::spawn(EXPECTED_ATTEMPTS, |_| response(503, "", "transient"));
 
         let path = tempfile::NamedTempFile::new()
             .unwrap()
@@ -552,87 +514,16 @@ mod tests {
             .unwrap();
 
         let result = upload_profile_archive(&multipart_upload_data_for(&url, 1), archive).await;
-        server.join().unwrap();
 
         assert!(
             result.is_err(),
             "a 503 should surface as an error after retries"
         );
         assert_eq!(
-            hits.load(Ordering::SeqCst),
+            requests.try_iter().count(),
             EXPECTED_ATTEMPTS,
             "part upload should be attempted 1 + UPLOAD_RETRY_COUNT times"
         );
-    }
-
-    struct RecordedRequest {
-        method: String,
-        path: String,
-        headers: BTreeMap<String, String>,
-        body: Vec<u8>,
-    }
-
-    /// Serves the next `max_conns` connections, answering each request with the
-    /// response `respond` builds for it, and returns every request it received.
-    fn spawn_recording_mock(
-        max_conns: usize,
-        respond: impl Fn(&RecordedRequest) -> String + Send + 'static,
-    ) -> (String, std::thread::JoinHandle<Vec<RecordedRequest>>) {
-        use std::io::{BufRead, BufReader, Read, Write};
-        use std::net::TcpListener;
-
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let base_url = format!("http://{}", listener.local_addr().unwrap());
-
-        let handle = std::thread::spawn(move || {
-            let mut requests = Vec::new();
-            for stream in listener.incoming().take(max_conns) {
-                let mut stream = stream.unwrap();
-                let mut reader = BufReader::new(stream.try_clone().unwrap());
-
-                let mut request_line = String::new();
-                reader.read_line(&mut request_line).unwrap();
-                let mut parts = request_line.split_whitespace();
-                let method = parts.next().unwrap().to_string();
-                let path = parts.next().unwrap().to_string();
-
-                let mut headers = BTreeMap::new();
-                loop {
-                    let mut line = String::new();
-                    reader.read_line(&mut line).unwrap();
-                    let line = line.trim_end();
-                    if line.is_empty() {
-                        break;
-                    }
-                    let (name, value) = line.split_once(':').unwrap();
-                    headers.insert(name.to_lowercase(), value.trim().to_string());
-                }
-                let content_length: usize = headers
-                    .get("content-length")
-                    .map_or(0, |value| value.parse().unwrap());
-                let mut body = vec![0u8; content_length];
-                reader.read_exact(&mut body).unwrap();
-
-                let request = RecordedRequest {
-                    method,
-                    path,
-                    headers,
-                    body,
-                };
-                stream.write_all(respond(&request).as_bytes()).unwrap();
-                requests.push(request);
-            }
-            requests
-        });
-
-        (base_url, handle)
-    }
-
-    fn ok_response(extra_headers: &str, body: &str) -> String {
-        format!(
-            "HTTP/1.1 200 OK\r\n{extra_headers}Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
-            body.len()
-        )
     }
 
     /// Archive split in `part_size` parts. The checksums are placeholders: the uploader
@@ -704,19 +595,19 @@ mod tests {
         let content = b"0123456789";
         let archive = multipart_archive(content, 4, in_memory);
 
-        let (base_url, server) = spawn_recording_mock(4, |request| {
+        let (base_url, requests) = mock_http_server::spawn(4, |request| {
             if request.method == "PUT" {
                 let part = request.path.trim_start_matches("/part/");
-                ok_response(&format!("ETag: \"etag-{part}\"\r\n"), "")
+                response(200, &format!("ETag: \"etag-{part}\"\r\n"), "")
             } else {
-                ok_response("", "<CompleteMultipartUploadResult/>")
+                response(200, "", "<CompleteMultipartUploadResult/>")
             }
         });
 
         upload_profile_archive(&multipart_upload_data_for(&base_url, 3), archive)
             .await
             .unwrap();
-        let requests = server.join().unwrap();
+        let requests: Vec<_> = requests.try_iter().collect();
 
         let expected_parts: [&[u8]; 3] = [b"0123", b"4567", b"89"];
         // Parts are uploaded concurrently, so they can reach the server in any order
@@ -752,17 +643,17 @@ mod tests {
     async fn multipart_upload_retries_completion_error_body() {
         let archive = multipart_archive(b"0123", 4, false);
 
-        let (base_url, server) = spawn_recording_mock(1 + EXPECTED_ATTEMPTS, |request| {
+        let (base_url, requests) = mock_http_server::spawn(1 + EXPECTED_ATTEMPTS, |request| {
             if request.method == "PUT" {
-                ok_response("ETag: \"etag-1\"\r\n", "")
+                response(200, "ETag: \"etag-1\"\r\n", "")
             } else {
-                ok_response("", "<Error><Code>InternalError</Code></Error>")
+                response(200, "", "<Error><Code>InternalError</Code></Error>")
             }
         });
 
         let result =
             upload_profile_archive(&multipart_upload_data_for(&base_url, 1), archive).await;
-        let requests = server.join().unwrap();
+        let requests: Vec<_> = requests.try_iter().collect();
 
         let error = result.unwrap_err().to_string();
         assert!(
@@ -780,17 +671,17 @@ mod tests {
     async fn multipart_upload_does_not_retry_permanent_completion_error() {
         let archive = multipart_archive(b"0123", 4, false);
 
-        let (base_url, server) = spawn_recording_mock(2, |request| {
+        let (base_url, requests) = mock_http_server::spawn(2, |request| {
             if request.method == "PUT" {
-                ok_response("ETag: \"etag-1\"\r\n", "")
+                response(200, "ETag: \"etag-1\"\r\n", "")
             } else {
-                ok_response("", "<Error><Code>InvalidPart</Code></Error>")
+                response(200, "", "<Error><Code>InvalidPart</Code></Error>")
             }
         });
 
         let result =
             upload_profile_archive(&multipart_upload_data_for(&base_url, 1), archive).await;
-        let requests = server.join().unwrap();
+        let requests: Vec<_> = requests.try_iter().collect();
 
         let error = result.unwrap_err().to_string();
         assert!(error.contains("InvalidPart"), "unexpected error: {error}");
@@ -808,19 +699,18 @@ mod tests {
         let archive = multipart_archive(b"0123", 4, false);
 
         let completion_attempts = AtomicUsize::new(0);
-        let (base_url, server) = spawn_recording_mock(3, move |request| {
+        let (base_url, _) = mock_http_server::spawn(3, move |request| {
             if request.method == "PUT" {
-                ok_response("ETag: \"etag-1\"\r\n", "")
+                response(200, "ETag: \"etag-1\"\r\n", "")
             } else if completion_attempts.fetch_add(1, Ordering::SeqCst) == 0 {
-                ok_response("", "<Error><Code>InternalError</Code></Error>")
+                response(200, "", "<Error><Code>InternalError</Code></Error>")
             } else {
-                ok_response("", "<CompleteMultipartUploadResult/>")
+                response(200, "", "<CompleteMultipartUploadResult/>")
             }
         });
 
         upload_profile_archive(&multipart_upload_data_for(&base_url, 1), archive)
             .await
             .unwrap();
-        server.join().unwrap();
     }
 }

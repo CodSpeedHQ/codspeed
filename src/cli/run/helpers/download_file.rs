@@ -130,100 +130,32 @@ pub async fn download_pinned_file(binary: PinnedBinary, path: &Path) -> Result<(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::io::{Read, Write};
-    use std::net::TcpListener;
-    use std::sync::Arc;
-    use std::sync::atomic::{AtomicUsize, Ordering};
+    use crate::mock_http_server::{self, RecordedRequest, response};
+    use std::sync::mpsc::Receiver;
     use tempfile::NamedTempFile;
 
     const GOOD_BODY: &[u8] = b"expected file content";
     const BAD_BODY: &[u8] = b"corrupted file content";
 
-    enum ScriptedResponse {
-        /// Respond 200 with the given body.
-        Body(&'static [u8]),
-        /// Respond 200 with fewer bytes than declared by `Content-Length`.
-        TruncatedBody {
-            body: &'static [u8],
-            declared_length: usize,
-        },
-        /// Respond with the given status code and an empty body.
-        Status(u16),
-        /// Close the connection without responding.
-        Abort,
+    fn spawn_file_server(responses: Vec<Vec<u8>>) -> (Url, Receiver<RecordedRequest>) {
+        let (base_url, requests) = mock_http_server::spawn_scripted(responses);
+        (Url::parse(&format!("{base_url}/file")).unwrap(), requests)
     }
 
-    /// Serve one scripted response per connection, then stop listening.
-    /// Every response closes the connection so each request is a new
-    /// connection, making the accept counter a request counter.
-    fn spawn_scripted_server(script: Vec<ScriptedResponse>) -> (Url, Arc<AtomicUsize>) {
-        let listener = TcpListener::bind("127.0.0.1:0").expect("failed to bind test server");
-        let url = Url::parse(&format!("http://{}/file", listener.local_addr().unwrap())).unwrap();
-        let request_count = Arc::new(AtomicUsize::new(0));
+    fn good_response() -> Vec<u8> {
+        response(200, "", GOOD_BODY)
+    }
 
-        let counter = Arc::clone(&request_count);
-        std::thread::spawn(move || {
-            for response in script {
-                let (mut stream, _) = match listener.accept() {
-                    Ok(connection) => connection,
-                    Err(_) => return,
-                };
-                counter.fetch_add(1, Ordering::SeqCst);
-
-                // Read until the end of the request headers.
-                let mut request = Vec::new();
-                let mut buf = [0u8; 1024];
-                loop {
-                    match stream.read(&mut buf) {
-                        Ok(0) | Err(_) => break,
-                        Ok(n) => {
-                            request.extend_from_slice(&buf[..n]);
-                            if request.windows(4).any(|w| w == b"\r\n\r\n") {
-                                break;
-                            }
-                        }
-                    }
-                }
-
-                match response {
-                    ScriptedResponse::Body(body) => {
-                        let _ = write!(
-                            stream,
-                            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-                            body.len()
-                        );
-                        let _ = stream.write_all(body);
-                    }
-                    ScriptedResponse::TruncatedBody {
-                        body,
-                        declared_length,
-                    } => {
-                        let _ = write!(
-                            stream,
-                            "HTTP/1.1 200 OK\r\nContent-Length: {declared_length}\r\nConnection: close\r\n\r\n"
-                        );
-                        let _ = stream.write_all(body);
-                    }
-                    ScriptedResponse::Status(status) => {
-                        let _ = write!(
-                            stream,
-                            "HTTP/1.1 {status} Test\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
-                        );
-                    }
-                    ScriptedResponse::Abort => {}
-                }
-            }
-        });
-
-        (url, request_count)
+    /// Closes the connection one byte short of the `Content-Length` it declares.
+    fn truncated_response() -> Vec<u8> {
+        let mut response = good_response();
+        response.pop();
+        response
     }
 
     #[tokio::test]
     async fn recovers_from_aborted_connection() {
-        let (url, request_count) = spawn_scripted_server(vec![
-            ScriptedResponse::Abort,
-            ScriptedResponse::Body(GOOD_BODY),
-        ]);
+        let (url, requests) = spawn_file_server(vec![Vec::new(), good_response()]);
         let file = NamedTempFile::new().unwrap();
 
         download_and_verify(&url, &sha256::digest(GOOD_BODY), file.path())
@@ -231,18 +163,12 @@ mod tests {
             .expect("download should recover from an aborted connection");
 
         assert_eq!(std::fs::read(file.path()).unwrap(), GOOD_BODY);
-        assert_eq!(request_count.load(Ordering::SeqCst), 2);
+        assert_eq!(requests.try_iter().count(), 2);
     }
 
     #[tokio::test]
     async fn recovers_from_truncated_body() {
-        let (url, request_count) = spawn_scripted_server(vec![
-            ScriptedResponse::TruncatedBody {
-                body: GOOD_BODY,
-                declared_length: GOOD_BODY.len() + 1,
-            },
-            ScriptedResponse::Body(GOOD_BODY),
-        ]);
+        let (url, requests) = spawn_file_server(vec![truncated_response(), good_response()]);
         let file = NamedTempFile::new().unwrap();
 
         download_and_verify(&url, &sha256::digest(GOOD_BODY), file.path())
@@ -250,20 +176,14 @@ mod tests {
             .expect("download should recover from a truncated response body");
 
         assert_eq!(std::fs::read(file.path()).unwrap(), GOOD_BODY);
-        assert_eq!(request_count.load(Ordering::SeqCst), 2);
+        assert_eq!(requests.try_iter().count(), 2);
     }
 
     #[tokio::test]
     async fn fails_after_exhausting_retries_on_truncated_bodies() {
         let attempts = (DOWNLOAD_RETRY_COUNT + 1) as usize;
-        let (url, request_count) = spawn_scripted_server(
-            (0..attempts)
-                .map(|_| ScriptedResponse::TruncatedBody {
-                    body: GOOD_BODY,
-                    declared_length: GOOD_BODY.len() + 1,
-                })
-                .collect(),
-        );
+        let (url, requests) =
+            spawn_file_server((0..attempts).map(|_| truncated_response()).collect());
         let file = NamedTempFile::new().unwrap();
 
         let error = download_and_verify(&url, &sha256::digest(GOOD_BODY), file.path())
@@ -277,15 +197,12 @@ mod tests {
                 .starts_with(&(prefix + "Failed to read response")),
             "unexpected error: {error}"
         );
-        assert_eq!(request_count.load(Ordering::SeqCst), attempts);
+        assert_eq!(requests.try_iter().count(), attempts);
     }
 
     #[tokio::test]
     async fn retries_server_errors_and_recovers() {
-        let (url, request_count) = spawn_scripted_server(vec![
-            ScriptedResponse::Status(500),
-            ScriptedResponse::Body(GOOD_BODY),
-        ]);
+        let (url, requests) = spawn_file_server(vec![response(500, "", ""), good_response()]);
         let file = NamedTempFile::new().unwrap();
 
         download_and_verify(&url, &sha256::digest(GOOD_BODY), file.path())
@@ -293,15 +210,15 @@ mod tests {
             .expect("download should recover from a transient server error");
 
         assert_eq!(std::fs::read(file.path()).unwrap(), GOOD_BODY);
-        assert_eq!(request_count.load(Ordering::SeqCst), 2);
+        assert_eq!(requests.try_iter().count(), 2);
     }
 
     #[tokio::test]
     async fn retries_any_error_status_and_recovers() {
-        let (url, request_count) = spawn_scripted_server(vec![
-            ScriptedResponse::Status(618),
-            ScriptedResponse::Status(404),
-            ScriptedResponse::Body(GOOD_BODY),
+        let (url, requests) = spawn_file_server(vec![
+            response(618, "", ""),
+            response(404, "", ""),
+            good_response(),
         ]);
         let file = NamedTempFile::new().unwrap();
 
@@ -310,12 +227,12 @@ mod tests {
             .expect("download should recover from error statuses");
 
         assert_eq!(std::fs::read(file.path()).unwrap(), GOOD_BODY);
-        assert_eq!(request_count.load(Ordering::SeqCst), 3);
+        assert_eq!(requests.try_iter().count(), 3);
     }
 
     #[tokio::test]
     async fn does_not_retry_hash_mismatch() {
-        let (url, request_count) = spawn_scripted_server(vec![ScriptedResponse::Body(BAD_BODY)]);
+        let (url, requests) = spawn_file_server(vec![response(200, "", BAD_BODY)]);
         let file = NamedTempFile::new().unwrap();
 
         let error = download_and_verify(&url, &sha256::digest(GOOD_BODY), file.path())
@@ -326,7 +243,7 @@ mod tests {
             error.to_string().contains("Hash mismatch"),
             "unexpected error: {error}"
         );
-        assert_eq!(request_count.load(Ordering::SeqCst), 1);
+        assert_eq!(requests.try_iter().count(), 1);
         assert!(!file.path().exists(), "partial file should be deleted");
     }
 }
