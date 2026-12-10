@@ -1,6 +1,6 @@
 [package]
 name = "codspeed-xmas"
-version = "0.1.1"
+version = "0.2.0"
 edition = "2024"
 description = "CLI for CodSpeed's xMas Performance Challenge"
 repository = "https://github.com/CodSpeedHQ/codspeed"
