@@ -175,7 +175,7 @@ fn encode_frame(batch: &[MemtrackEvent]) -> anyhow::Result<Vec<u8>> {
 mod tests {
     use std::io::Cursor;
 
-    use super::super::{MemtrackArtifact, MemtrackEventKind, MemtrackWriter};
+    use super::super::{MemtrackEventKind, MemtrackFormat, MemtrackWriter};
     use super::*;
 
     fn malloc_events(range: std::ops::Range<u64>) -> Vec<MemtrackEvent> {
@@ -203,7 +203,9 @@ mod tests {
         let total = encode_events(events.clone(), &mut out, 4)?;
         assert_eq!(total, events.len() as u64);
 
-        let decoded: Vec<_> = MemtrackArtifact::decode_streamed(Cursor::new(out))?.collect();
+        let decoded: Vec<_> = MemtrackFormat::V2
+            .decode_streamed(Cursor::new(out))?
+            .collect();
         assert_eq!(decoded, events);
 
         Ok(())
@@ -217,7 +219,9 @@ mod tests {
         let total = encode_events(events.clone(), &mut out, 1)?;
         assert_eq!(total, events.len() as u64);
 
-        let decoded: Vec<_> = MemtrackArtifact::decode_streamed(Cursor::new(out))?.collect();
+        let decoded: Vec<_> = MemtrackFormat::V2
+            .decode_streamed(Cursor::new(out))?
+            .collect();
         assert_eq!(decoded, events);
 
         Ok(())
@@ -250,7 +254,7 @@ mod tests {
         let total = encode_events(events, &mut out, 4)?;
         assert_eq!(total, 0);
 
-        assert!(MemtrackArtifact::is_empty(Cursor::new(out)));
+        assert!(MemtrackFormat::V2.is_empty(Cursor::new(out)));
 
         Ok(())
     }
