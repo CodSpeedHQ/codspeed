@@ -514,6 +514,7 @@ pub fn submissions() -> Result<()> {
         ui::next("codspeed-xmas submit", "send your changes");
     } else {
         let any_cancelled = submissions.iter().any(|s| s.status == "cancelled");
+        let invalidated = invalidated_note(&submissions);
         print!(
             "{}",
             format_submissions(submissions, Timestamp::now(), &TimeZone::system())
@@ -524,6 +525,10 @@ pub fn submissions() -> Result<()> {
                 "  {}",
                 DIM.apply_to("Cancelled: a newer submission replaced its run. Only your latest one is measured.")
             );
+        }
+        if let Some(note) = invalidated {
+            println!();
+            print!("{note}");
         }
         println!();
         println!(
@@ -558,12 +563,38 @@ fn relative_time(then: Timestamp, now: Timestamp) -> String {
     format!("{count} {unit}{} ago", if count == 1 { "" } else { "s" })
 }
 
+/// Under the table, when some submissions were invalidated: what that means, and the rule each one broke.
+fn invalidated_note(submissions: &[Submission]) -> Option<String> {
+    let mut invalidated: Vec<&Submission> = submissions
+        .iter()
+        .filter(|s| s.status == "invalidated")
+        .collect();
+    if invalidated.is_empty() {
+        return None;
+    }
+    invalidated.sort_by(|a, b| b.created_at.cmp(&a.created_at));
+    let mut note = format!(
+        "  {}\n",
+        DIM.apply_to("Invalidated: it broke the contest rules and counts on no board.")
+    );
+    for s in invalidated {
+        if let Some(ruling) = &s.ruling {
+            note.push_str(&format!(
+                "    {}\n",
+                DIM.apply_to(format!("#{}  {ruling}", s.submission_id))
+            ));
+        }
+    }
+    Some(note)
+}
+
 fn format_status(status: &str, width: usize) -> String {
     let (icon, style) = match status {
         "succeeded" => ("✓", GREEN),
         "failed" => ("✗", RED),
         "pending" => ("◐", BLUE),
         "cancelled" => ("⊘", MUTED),
+        "invalidated" => ("!", ORANGE),
         _ => ("○", MUTED),
     };
     style
@@ -626,6 +657,7 @@ mod tests {
             submission_id: id.to_string(),
             created_at: created_at.to_string(),
             status: status.to_string(),
+            ruling: None,
         }
     }
 
@@ -647,6 +679,36 @@ mod tests {
              #10  2 hours ago  ◐ pending    Dec 2 08:30\n  \
              #9   1 day ago    ✓ succeeded  Dec 1 10:05\n  \
              #8   2 days ago   ⊘ cancelled  Nov 30 10:05\n"
+        );
+    }
+
+    #[test]
+    fn invalidated_submissions_name_the_rule() {
+        let ruled = Submission {
+            ruling: Some("Caching results by input across calls or iterations".to_string()),
+            ..submission("7", "2026-12-03T09:00:00.000Z", "invalidated")
+        };
+        let submissions = vec![
+            submission("6", "2026-12-02T08:30:00.000Z", "invalidated"),
+            ruled,
+            submission("5", "2026-12-01T10:05:00.000Z", "succeeded"),
+        ];
+        assert_eq!(
+            invalidated_note(&submissions).unwrap(),
+            "  Invalidated: it broke the contest rules and counts on no board.\n    \
+             #7  Caching results by input across calls or iterations\n"
+        );
+        let now: Timestamp = "2026-12-03T10:00:00Z".parse().unwrap();
+        assert_eq!(
+            format_submissions(submissions, now, &TimeZone::UTC),
+            "  #   SUBMITTED   STATUS\n  \
+             #7  1 hour ago  ! invalidated  Dec 3 09:00\n  \
+             #6  1 day ago   ! invalidated  Dec 2 08:30\n  \
+             #5  1 day ago   ✓ succeeded    Dec 1 10:05\n"
+        );
+        assert_eq!(
+            invalidated_note(&[submission("5", "2026-12-01T10:05:00.000Z", "succeeded")]),
+            None
         );
     }
 

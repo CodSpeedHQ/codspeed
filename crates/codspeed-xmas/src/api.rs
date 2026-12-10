@@ -57,6 +57,9 @@ pub struct Submission {
     pub submission_id: String,
     pub created_at: String,
     pub status: String,
+    /// The rule an invalidated submission broke, when its invalidation cites one.
+    #[serde(default)]
+    pub ruling: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
