@@ -60,6 +60,9 @@ pub struct Submission {
     /// The rule an invalidated submission broke, when its invalidation cites one.
     #[serde(default)]
     pub ruling: Option<String>,
+    /// Speedup over the baseline; none until the results record it.
+    #[serde(default)]
+    pub score: Option<f64>,
 }
 
 #[derive(Debug, Deserialize)]
