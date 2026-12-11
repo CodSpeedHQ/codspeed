@@ -514,6 +514,9 @@ pub fn submissions() -> Result<()> {
         ui::next("codspeed-xmas submit", "send your changes");
     } else {
         let any_cancelled = submissions.iter().any(|s| s.status == "cancelled");
+        let any_unscored = submissions
+            .iter()
+            .any(|s| s.status == "succeeded" && s.score.is_none());
         let invalidated = invalidated_note(&submissions);
         print!(
             "{}",
@@ -530,11 +533,13 @@ pub fn submissions() -> Result<()> {
             println!();
             print!("{note}");
         }
-        println!();
-        println!(
-            "  {}",
-            DIM.apply_to("Results are not shown yet: they will be available later on.")
-        );
+        if any_unscored {
+            println!();
+            println!(
+                "  {}",
+                DIM.apply_to("A score shows a few minutes after its run succeeds, once the results record it.")
+            );
+        }
     }
     println!();
     Ok(())
@@ -602,14 +607,14 @@ fn format_status(status: &str, width: usize) -> String {
         .to_string()
 }
 
-/// Aligned table, newest first: how long ago, then the local time.
+/// Aligned table, newest first: how long ago, the score, then the local time.
 pub fn format_submissions(
     mut submissions: Vec<Submission>,
     now: Timestamp,
     tz: &TimeZone,
 ) -> String {
     submissions.sort_by(|a, b| b.created_at.cmp(&a.created_at));
-    let rows: Vec<[String; 4]> = submissions
+    let rows: Vec<[String; 5]> = submissions
         .into_iter()
         .map(|s| {
             let (ago, local) = match s.created_at.parse::<Timestamp>() {
@@ -622,7 +627,11 @@ pub fn format_submissions(
                 ),
                 Err(_) => (s.created_at, String::new()),
             };
-            [format!("#{}", s.submission_id), ago, s.status, local]
+            let score = s
+                .score
+                .map(|score| format!("{score:.2}×"))
+                .unwrap_or_default();
+            [format!("#{}", s.submission_id), ago, s.status, score, local]
         })
         .collect();
     let width = |col: usize, title: &str| {
@@ -633,15 +642,24 @@ pub fn format_submissions(
             .unwrap_or(0)
     };
     // Status cells get an icon and a space
-    let (w0, w1, w2) = (width(0, "#"), width(1, "SUBMITTED"), width(2, "STATUS") + 2);
+    let (w0, w1, w2, w3) = (
+        width(0, "#"),
+        width(1, "SUBMITTED"),
+        width(2, "STATUS") + 2,
+        width(3, "SCORE"),
+    );
     let mut table = format!(
         "  {}\n",
-        DIM.apply_to(format!("{:<w0$}  {:<w1$}  STATUS", "#", "SUBMITTED"))
+        DIM.apply_to(format!(
+            "{:<w0$}  {:<w1$}  {:<w2$}  SCORE",
+            "#", "SUBMITTED", "STATUS"
+        ))
     );
-    for [id, ago, status, local] in &rows {
+    for [id, ago, status, score, local] in &rows {
         table.push_str(&format!(
-            "  {id:<w0$}  {ago:<w1$}  {}  {}\n",
+            "  {id:<w0$}  {ago:<w1$}  {}  {}  {}\n",
             format_status(status, w2),
+            BOLD.apply_to(format!("{score:<w3$}")),
             DIM.apply_to(local)
         ));
     }
@@ -658,15 +676,20 @@ mod tests {
             created_at: created_at.to_string(),
             status: status.to_string(),
             ruling: None,
+            score: None,
         }
     }
 
     #[test]
     fn submissions_table() {
         let now: Timestamp = "2026-12-02T10:30:00Z".parse().unwrap();
+        let scored = Submission {
+            score: Some(1.1349),
+            ..submission("9", "2026-12-01T10:05:00.000Z", "succeeded")
+        };
         let table = format_submissions(
             vec![
-                submission("9", "2026-12-01T10:05:00.000Z", "succeeded"),
+                scored,
                 submission("8", "2026-11-30T10:05:00.000Z", "cancelled"),
                 submission("10", "2026-12-02T08:30:00.000Z", "pending"),
             ],
@@ -675,10 +698,10 @@ mod tests {
         );
         assert_eq!(
             table,
-            "  #    SUBMITTED    STATUS\n  \
-             #10  2 hours ago  ◐ pending    Dec 2 08:30\n  \
-             #9   1 day ago    ✓ succeeded  Dec 1 10:05\n  \
-             #8   2 days ago   ⊘ cancelled  Nov 30 10:05\n"
+            "  #    SUBMITTED    STATUS       SCORE\n  \
+             #10  2 hours ago  ◐ pending           Dec 2 08:30\n  \
+             #9   1 day ago    ✓ succeeded  1.13×  Dec 1 10:05\n  \
+             #8   2 days ago   ⊘ cancelled         Nov 30 10:05\n"
         );
     }
 
@@ -701,10 +724,10 @@ mod tests {
         let now: Timestamp = "2026-12-03T10:00:00Z".parse().unwrap();
         assert_eq!(
             format_submissions(submissions, now, &TimeZone::UTC),
-            "  #   SUBMITTED   STATUS\n  \
-             #7  1 hour ago  ! invalidated  Dec 3 09:00\n  \
-             #6  1 day ago   ! invalidated  Dec 2 08:30\n  \
-             #5  1 day ago   ✓ succeeded    Dec 1 10:05\n"
+            "  #   SUBMITTED   STATUS         SCORE\n  \
+             #7  1 hour ago  ! invalidated         Dec 3 09:00\n  \
+             #6  1 day ago   ! invalidated         Dec 2 08:30\n  \
+             #5  1 day ago   ✓ succeeded           Dec 1 10:05\n"
         );
         assert_eq!(
             invalidated_note(&[submission("5", "2026-12-01T10:05:00.000Z", "succeeded")]),
