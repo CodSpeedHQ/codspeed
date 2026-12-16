@@ -144,6 +144,8 @@ pub trait RunEnvironmentProvider {
                 name: "codspeed-runner".into(),
                 version: crate::VERSION.into(),
                 instruments: config.instruments.get_active_instrument_names(),
+                simulation_track_subprocess: executor_name == ExecutorName::Valgrind
+                    && config.simulation_track_subprocess,
                 executor: executor_name,
                 exclude_allocations: config.exclude_allocations,
                 macro_runner_config: read_macro_runner_config(Path::new(MACRO_RUNNER_CONFIG_PATH)),
