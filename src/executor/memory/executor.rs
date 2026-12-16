@@ -62,7 +62,7 @@ impl MemoryExecutor {
         // LD_* variables. The forwarded environment has to be re-sourced below that
         // boundary, inside the benchmark, to survive.
         let bench_command = get_bench_command(&execution_context.config)?;
-        let (bench_command, env_file) = prefix_command_with_env(&bench_command, &extra_env)?;
+        let (bench_command, env_file) = prefix_command_with_env(&bench_command, &extra_env, &[])?;
 
         let mut cmd_builder = InternalCommands::Memtrack(MemtrackArgs { args: vec![] })
             .command_builder_for(memtrack_path()?);
