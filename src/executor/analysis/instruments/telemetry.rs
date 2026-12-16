@@ -5,6 +5,9 @@ use async_trait::async_trait;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
+/// The prefix of the variables that configure OpenTelemetry SDKs.
+const OTEL_ENV_PREFIX: &str = "OTEL_";
+
 /// Receives the OpenTelemetry data the benchmarks export, through an OTLP/HTTP receiver whose
 /// URL is passed in [`OTEL_ENDPOINT_ENV`], and writes its spans and logs as telemetry artifacts in
 /// the profile folder.
@@ -24,6 +27,18 @@ impl AnalysisInstrument for TelemetryInstrument {
         env.insert(OTEL_ENDPOINT_ENV.into(), receiver.endpoint().into());
         self.started = Some((receiver, profile_folder.to_path_buf()));
         Ok(())
+    }
+
+    /// The `OTEL_*` variables of the runner's environment. The OpenTelemetry SDKs of the
+    /// integrations read them, and the host may set them for its own services: a ratio sampler,
+    /// for example, dropped the spans of most benchmarks, and resource attributes added the host's
+    /// to the benchmarks' telemetry. The integrations configure the export in code, so without
+    /// these variables, the SDKs fall back to the defaults, which export every span.
+    fn unset_env(&self) -> Vec<String> {
+        std::env::vars_os()
+            .filter_map(|(name, _)| name.into_string().ok())
+            .filter(|name| name.starts_with(OTEL_ENV_PREFIX))
+            .collect()
     }
 
     async fn stop(&mut self) -> Result<()> {

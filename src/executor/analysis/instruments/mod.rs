@@ -19,6 +19,11 @@ pub trait AnalysisInstrument {
         env: &mut HashMap<String, String>,
     ) -> Result<()>;
 
+    /// The variables of the runner's environment that the benchmark process must not inherit.
+    fn unset_env(&self) -> Vec<String> {
+        Vec::new()
+    }
+
     /// Called when the integration starts measuring a benchmark.
     async fn on_start_profiler(&mut self) -> Result<()> {
         Ok(())

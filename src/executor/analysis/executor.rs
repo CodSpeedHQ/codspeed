@@ -44,6 +44,7 @@ impl AnalysisExecutor {
         &self,
         execution_context: &ExecutionContext,
         instruments_env: HashMap<String, String>,
+        unset_env: &[String],
     ) -> Result<(NamedTempFile, NamedTempFile, CommandBuilder)> {
         let config = &execution_context.config;
         let mut extra_env =
@@ -57,7 +58,7 @@ impl AnalysisExecutor {
 
         let mut bench_cmd = CommandBuilder::new("bash");
         bench_cmd.arg(script_file.path());
-        let (mut bench_cmd, env_file) = wrap_with_env(bench_cmd, &extra_env)?;
+        let (mut bench_cmd, env_file) = wrap_with_env(bench_cmd, &extra_env, unset_env)?;
 
         if let Some(cwd) = &config.working_directory {
             bench_cmd.current_dir(canonicalize(cwd)?);
@@ -94,8 +95,13 @@ impl Executor for AnalysisExecutor {
                 .await?;
         }
 
+        let unset_env: Vec<String> = instruments
+            .iter()
+            .flat_map(|instrument| instrument.unset_env())
+            .collect();
+
         let (_env_file, _script_file, cmd_builder) =
-            self.bench_cmd(execution_context, instruments_env)?;
+            self.bench_cmd(execution_context, instruments_env, &unset_env)?;
         let cmd = cmd_builder.build().into();
         debug!("cmd: {cmd:?}");
 

@@ -83,7 +83,7 @@ impl WallTimeExecutor {
 
         let mut bench_cmd = CommandBuilder::new("bash");
         bench_cmd.arg(script_file.path());
-        let (mut bench_cmd, env_file) = wrap_with_env(bench_cmd, &extra_env)?;
+        let (mut bench_cmd, env_file) = wrap_with_env(bench_cmd, &extra_env, &[])?;
 
         if let Some(cwd) = &config.working_directory {
             let abs_cwd = canonicalize(cwd)?;
