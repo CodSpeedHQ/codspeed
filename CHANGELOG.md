@@ -5,6 +5,23 @@
 
 
 
+## [5.8.2] - 2026-12-17
+
+### <!-- 0 -->🚀 Features
+- Follow repository redirects when looking up the repository by @fargito in [#649](https://github.com/CodSpeedHQ/runner/pull/649)
+- Add --walltime-sampling-rate option (#637) by @not-matthias in [#637](https://github.com/CodSpeedHQ/runner/pull/637)
+
+### <!-- 1 -->🐛 Bug Fixes
+- Keep the host's OTEL_* variables out of the benchmarks (#655) by @lvaroqui in [#655](https://github.com/CodSpeedHQ/runner/pull/655)
+
+### <!-- 2 -->🏗️ Refactor
+- Share one mock HTTP server across tests by @fargito
+
+### <!-- 3 -->📚 Documentation
+- Continue optimizing after setting up missing benchmarks (#651) by @SuperMuel in [#651](https://github.com/CodSpeedHQ/runner/pull/651)
+- Add xMas Performance Challenge banner to the README (#646) by @art049 in [#646](https://github.com/CodSpeedHQ/runner/pull/646)
+
+
 ## [5.8.1] - 2026-12-01
 
 ### <!-- 1 -->🐛 Bug Fixes
@@ -1787,6 +1804,7 @@
 - Add linting components to the toolchain by @art049
 
 
+[5.8.2]: https://github.com/CodSpeedHQ/runner/compare/v5.8.1..v5.8.2
 [5.8.1]: https://github.com/CodSpeedHQ/runner/compare/v5.8.0..v5.8.1
 [5.8.0]: https://github.com/CodSpeedHQ/runner/compare/v5.7.0..v5.8.0
 [5.7.0]: https://github.com/CodSpeedHQ/runner/compare/v5.6.3..v5.7.0
