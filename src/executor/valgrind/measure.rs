@@ -8,7 +8,6 @@ use crate::executor::valgrind::helpers::ignored_objects_path::get_objects_path_t
 use crate::executor::valgrind::helpers::python::is_free_threaded_python;
 use crate::instruments::mongo_tracer::MongoTracer;
 use crate::prelude::*;
-use log::log_enabled;
 use std::env::consts::ARCH;
 use std::fs::canonicalize;
 use std::io::Write;
@@ -22,6 +21,8 @@ use tokio::process::Command;
 fn get_valgrind_args(tool: &SimulationTool, config: &ExecutorConfig) -> Vec<String> {
     let mut args: Vec<String> = [
         "-q",
+        // `-q` otherwise hides the report of an instruction Valgrind cannot decode.
+        "--sigill-diagnostics=yes",
         "--trace-children=yes",
         "--cache-sim=yes",
         "--I1=32768,8,64",
@@ -110,11 +111,11 @@ echo -n "$status" > "$2"
 }
 
 /// Dumps every per-process `valgrind.<pid>.log` in the folder to help debug a failure.
-fn dump_valgrind_logs(profile_folder: &Path) {
-    if !log_enabled!(log::Level::Debug) {
-        return;
-    }
-
+/// Logs of processes killed by a signal are printed as errors, the others at debug level.
+///
+/// Returns whether a process was killed because Valgrind could not decode an instruction.
+fn dump_valgrind_logs(profile_folder: &Path) -> bool {
+    let mut decode_failure = false;
     for entry in std::fs::read_dir(profile_folder).into_iter().flatten() {
         let Ok(path) = entry.map(|e| e.path()) else {
             continue;
@@ -125,9 +126,22 @@ fn dump_valgrind_logs(profile_folder: &Path) {
             .unwrap_or_default();
         if name.starts_with("valgrind.") && name.ends_with(".log") {
             let contents = std::fs::read_to_string(&path).unwrap_or_default();
-            debug!("{}: {contents}", path.display());
+            if contents.contains("Process terminating with default action of signal") {
+                error!("{}: {contents}", path.display());
+                decode_failure |= is_unrecognised_instruction_crash(&contents);
+            } else {
+                debug!("{}: {contents}", path.display());
+            }
         }
     }
+    decode_failure
+}
+
+/// The decoder prints `unhandled instruction` with `--sigill-diagnostics=yes`. Natively invalid
+/// instructions such as `ud2` also raise SIGILL, but without this line.
+fn is_unrecognised_instruction_crash(log: &str) -> bool {
+    log.contains("unhandled instruction")
+        && log.contains("Process terminating with default action of signal 4 (SIGILL)")
 }
 
 pub async fn measure(
@@ -233,6 +247,13 @@ pub async fn measure(
     };
     debug!("Program exit code = {cmd_status}");
     if cmd_status != 0 {
+        if dump_valgrind_logs(profile_folder) {
+            bail!(
+                "failed to execute the benchmark process, exit code: {cmd_status}. \
+                 Valgrind could not decode a CPU instruction (see the log above). \
+                 Please report it at https://github.com/CodSpeedHQ/codspeed/issues."
+            );
+        }
         bail!("failed to execute the benchmark process, exit code: {cmd_status}");
     }
 
@@ -259,6 +280,35 @@ mod tests {
             .unwrap();
 
         (script_status, out_status)
+    }
+
+    #[test]
+    fn test_unrecognised_instruction_crash_detection() {
+        // Excerpts of logs written by Valgrind 3.26 with the runner's flags.
+        const AMD64_AVX512: &str = "\
+vex amd64->IR: unhandled instruction bytes: 0x62 0xF1 0x6D 0x48 0xFE 0xC1 0x31 0xC0 0xC3 0xF
+==714599== valgrind: Unrecognised instruction at address 0x401020.
+==714599== Process terminating with default action of signal 4 (SIGILL): dumping core
+";
+        const ARM64_SM4E: &str = "\
+disInstr(arm64): unhandled instruction 0xCEC08420
+==756085== valgrind: Unrecognised instruction at address 0x4000748.
+==756085== Process terminating with default action of signal 4 (SIGILL): dumping core
+";
+        const UD2: &str = "\
+==754570== valgrind: Unrecognised instruction at address 0x401020.
+==754570== Process terminating with default action of signal 4 (SIGILL): dumping core
+";
+        // The program caught the SIGILL, e.g. to probe CPU features.
+        const CAUGHT_SIGILL: &str = "\
+disInstr(arm64): unhandled instruction 0xCEC08420
+==756085== valgrind: Unrecognised instruction at address 0x4000748.
+";
+
+        assert!(is_unrecognised_instruction_crash(AMD64_AVX512));
+        assert!(is_unrecognised_instruction_crash(ARM64_SM4E));
+        assert!(!is_unrecognised_instruction_crash(UD2));
+        assert!(!is_unrecognised_instruction_crash(CAUGHT_SIGILL));
     }
 
     #[test]
