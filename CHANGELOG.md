@@ -5,6 +5,13 @@
 
 
 
+## [5.8.3] - 2026-12-18
+
+### <!-- 1 -->🐛 Bug Fixes
+- Bump go-runner to 1.5.0 (#659) by @adriencaccia in [#659](https://github.com/CodSpeedHQ/runner/pull/659)
+- Use the vitest 5 bench fixture in setup-harness (#644) by @claude[bot] in [#644](https://github.com/CodSpeedHQ/runner/pull/644)
+
+
 ## [5.8.2] - 2026-12-17
 
 ### <!-- 0 -->🚀 Features
@@ -1804,6 +1811,7 @@
 - Add linting components to the toolchain by @art049
 
 
+[5.8.3]: https://github.com/CodSpeedHQ/runner/compare/v5.8.2..v5.8.3
 [5.8.2]: https://github.com/CodSpeedHQ/runner/compare/v5.8.1..v5.8.2
 [5.8.1]: https://github.com/CodSpeedHQ/runner/compare/v5.8.0..v5.8.1
 [5.8.0]: https://github.com/CodSpeedHQ/runner/compare/v5.7.0..v5.8.0
