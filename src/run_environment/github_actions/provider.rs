@@ -31,6 +31,7 @@ pub struct GitHubActionsProvider {
     pub base_ref: Option<String>,
     pub sender: Option<Sender>,
     pub run_id: String,
+    pub run_attempt: Option<u32>,
     pub job_name: String,
     pub event: RunEvent,
     pub repository_root_path: String,
@@ -138,6 +139,9 @@ impl TryFrom<&OrchestratorConfig> for GitHubActionsProvider {
             head_ref,
             event,
             run_id: get_env_variable("GITHUB_RUN_ID")?,
+            run_attempt: env::var("GITHUB_RUN_ATTEMPT")
+                .ok()
+                .and_then(|attempt| attempt.parse().ok()),
             job_name: get_env_variable("GITHUB_JOB")?,
             sender: Some(Sender {
                 login: get_env_variable("GITHUB_ACTOR")?,
@@ -243,6 +247,7 @@ impl RunEnvironmentProvider for GitHubActionsProvider {
 
         Some(RunPart {
             run_id: self.run_id.clone(),
+            run_attempt: self.run_attempt,
             run_part_id,
             job_name,
             metadata,
@@ -443,6 +448,7 @@ mod tests {
                 ("GITHUB_REF", Some("refs/heads/main")),
                 ("GITHUB_REPOSITORY", Some("owner/repository")),
                 ("GITHUB_RUN_ID", Some("1234567890")),
+                ("GITHUB_RUN_ATTEMPT", Some("2")),
             ],
             || {
                 let config = OrchestratorConfig {
@@ -457,6 +463,7 @@ mod tests {
                 assert_eq!(github_actions_provider.event, RunEvent::Push);
                 assert_eq!(github_actions_provider.job_name, "job");
                 assert_eq!(github_actions_provider.run_id, "1234567890");
+                assert_eq!(github_actions_provider.run_attempt, Some(2));
                 assert_eq!(
                     github_actions_provider.sender.as_ref().unwrap().login,
                     "actor"
@@ -499,6 +506,7 @@ mod tests {
                 ),
                 ("GITHUB_REPOSITORY", Some("my-org/adrien-python-test")),
                 ("GITHUB_RUN_ID", Some("6957110437")),
+                ("GITHUB_RUN_ATTEMPT", Some("1")),
                 ("VERSION", Some("0.1.0")),
             ],
             || {
@@ -553,6 +561,7 @@ mod tests {
                     Some("/home/runner/work/adrien-python-test/adrien-python-test"),
                 ),
                 ("GITHUB_RUN_ID", Some("6957110437")),
+                ("GITHUB_RUN_ATTEMPT", Some("1")),
                 ("VERSION", Some("0.1.0")),
                 ("GH_MATRIX", Some("null")),
             ],
@@ -616,6 +625,7 @@ mod tests {
                 ),
                 ("GITHUB_REPOSITORY", Some("my-org/adrien-python-test")),
                 ("GITHUB_RUN_ID", Some("6957110437")),
+                ("GITHUB_RUN_ATTEMPT", Some("1")),
                 ("VERSION", Some("0.1.0")),
                 (
                     "GH_MATRIX",
@@ -673,6 +683,7 @@ mod tests {
                 base_ref: None,
                 sender: None,
                 run_id: "123789".into(),
+                run_attempt: None,
                 job_name: "my_job".into(),
                 event: RunEvent::Push,
                 repository_root_path: "/home/work/my-repo".into(),
@@ -716,6 +727,7 @@ mod tests {
                     base_ref: None,
                     sender: None,
                     run_id: "123789".into(),
+                    run_attempt: None,
                     job_name: "my_job".into(),
                     event: RunEvent::Push,
                     repository_root_path: "/home/work/my-repo".into(),
@@ -768,6 +780,7 @@ mod tests {
                     base_ref: None,
                     sender: None,
                     run_id: "123789".into(),
+                    run_attempt: None,
                     job_name: "my_job".into(),
                     event: RunEvent::Push,
                     repository_root_path: "/home/work/my-repo".into(),
@@ -818,6 +831,7 @@ mod tests {
                     base_ref: None,
                     sender: None,
                     run_id: "123789".into(),
+                    run_attempt: None,
                     job_name: "my_job".into(),
                     event: RunEvent::Push,
                     repository_root_path: "/home/work/my-repo".into(),
@@ -860,6 +874,7 @@ mod tests {
                 base_ref: None,
                 sender: None,
                 run_id: "123789".into(),
+                run_attempt: None,
                 job_name: "my_job".into(),
                 event: RunEvent::Push,
                 repository_root_path: "/home/work/my-repo".into(),

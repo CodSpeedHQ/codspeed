@@ -172,6 +172,7 @@ impl RunEnvironmentProvider for GitLabCIProvider {
     fn get_run_provider_run_part(&self) -> Option<RunPart> {
         Some(RunPart {
             run_id: self.run_id.clone(),
+            run_attempt: None,
             run_part_id: self.job_name.clone(),
             job_name: self.job_name.clone(),
             metadata: BTreeMap::new(),
