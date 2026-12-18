@@ -4,7 +4,7 @@ expression: upload_metadata
 ---
 {
   "repositoryProvider": "PROJECT",
-  "version": 12,
+  "version": 13,
   "tokenless": false,
   "profileArchiveMetadata": {
     "encoding": "gzip",

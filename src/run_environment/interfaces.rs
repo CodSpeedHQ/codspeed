@@ -137,6 +137,12 @@ pub struct RunPart {
     /// For example, the `runId` on Github Actions
     pub run_id: String,
 
+    /// The attempt of the `Run` on a run environment that re-runs a run in place.
+    ///
+    /// For example, the `runAttempt` on Github Actions
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub run_attempt: Option<u32>,
+
     /// Uniquely identify a `RunPart` within a `Run`.
     ///
     /// This id can be the same between `RunParts` of different `Runs`.

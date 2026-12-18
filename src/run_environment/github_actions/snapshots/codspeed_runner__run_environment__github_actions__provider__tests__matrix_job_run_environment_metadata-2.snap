@@ -4,6 +4,7 @@ expression: run_part
 ---
 {
   "runId": "6957110437",
+  "runAttempt": 1,
   "runPartId": "log-env-{\"runner-version\":\"3.2.1\",\"numeric-value\":123456789}-{\"job-total\":2,\"job-index\":1}",
   "jobName": "log-env",
   "metadata": {

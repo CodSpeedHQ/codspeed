@@ -7,7 +7,7 @@ use crate::instruments::InstrumentName;
 use crate::run_environment::{RepositoryProvider, RunEnvironment, RunEnvironmentMetadata, RunPart};
 use crate::system::SystemInfo;
 
-pub const LATEST_UPLOAD_METADATA_VERSION: u32 = 12;
+pub const LATEST_UPLOAD_METADATA_VERSION: u32 = 13;
 
 #[derive(Serialize, Debug)]
 #[serde(rename_all = "camelCase")]
