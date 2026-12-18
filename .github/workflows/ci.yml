@@ -187,6 +187,7 @@ jobs:
             dlopen_tests,
             rss_tests,
             stack_tests,
+            stack_budget_tests,
             interpreter_tests,
           ]
     steps:
