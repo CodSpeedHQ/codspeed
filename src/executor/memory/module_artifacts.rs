@@ -7,7 +7,7 @@ use crate::executor::shared::module_artifacts::unwind_data::unwind_data_from_obj
 use crate::executor::wall_time::profiler::perf::jit_dump::save_symbols_and_harvest_unwind_data_for_pids;
 use crate::prelude::*;
 use libc::pid_t;
-use runner_shared::artifacts::{ArtifactExt, MemtrackArtifact, MemtrackEventKind};
+use runner_shared::artifacts::{MemtrackEventKind, MemtrackFormat};
 use runner_shared::metadata::MemtrackMetadata;
 use runner_shared::unwind_data::ProcessUnwindData;
 use std::collections::{HashMap, HashSet};
@@ -81,21 +81,20 @@ pub async fn save_module_artifacts(
 }
 
 fn read_mappings(results_folder: &Path) -> Result<Vec<ProcessMapping>> {
-    let suffix = format!(".{}.msgpack", MemtrackArtifact::name());
-
     let mut mappings = Vec::new();
     for entry in std::fs::read_dir(results_folder)?.filter_map(Result::ok) {
-        if !entry.file_name().to_string_lossy().ends_with(&suffix) {
+        let path = entry.path();
+        let Some(format) = MemtrackFormat::from_path(&path) else {
             continue;
-        }
+        };
 
-        let file = std::fs::File::open(entry.path())?;
+        let file = std::fs::File::open(&path)?;
         // SAFETY: read-only mapping of an artifact memtrack finished writing
         // before it exited; nothing writes to it while the runner reads it.
         let artifact = unsafe { memmap2::Mmap::map(&file)? };
         mappings.extend(
-            read_mappings_from_artifact(&artifact)
-                .with_context(|| format!("Failed to decode {:?}", entry.path()))?,
+            read_mappings_from_artifact(format, &artifact)
+                .with_context(|| format!("Failed to decode {path:?}"))?,
         );
     }
 
@@ -105,8 +104,11 @@ fn read_mappings(results_folder: &Path) -> Result<Vec<ProcessMapping>> {
 
 /// Reconstruct mappings across forks because inherited perf events do not
 /// synthesize mappings that already existed when a child was forked.
-fn read_mappings_from_artifact(artifact: &[u8]) -> Result<Vec<ProcessMapping>> {
-    let mut timeline = MemtrackArtifact::decode_module_events(artifact)?;
+fn read_mappings_from_artifact(
+    format: MemtrackFormat,
+    artifact: &[u8],
+) -> Result<Vec<ProcessMapping>> {
+    let mut timeline = format.decode_module_events(artifact)?;
 
     // Ties break so exec purges before mapping, while fork inherits that mapping.
     timeline.sort_by_key(|event| {
@@ -334,7 +336,7 @@ impl MappedModule {
 #[cfg(all(test, target_os = "linux"))]
 mod tests {
     use super::*;
-    use runner_shared::artifacts::MemtrackEvent;
+    use runner_shared::artifacts::{ArtifactExt, MemtrackArtifact, MemtrackEvent};
 
     fn mapping_for(path: &str, dev: u64, ino: u64) -> ProcessMapping {
         ProcessMapping {
@@ -514,7 +516,7 @@ mod tests {
                 },
             ],
         }
-        .save_file_to(results.path(), "cpu1.MemtrackArtifact.msgpack")
+        .save_file_to(results.path(), "cpu1.MemtrackArtifactV2.msgpack")
         .unwrap();
         MemtrackArtifact {
             events: vec![MemtrackEvent {
@@ -531,7 +533,7 @@ mod tests {
                 },
             }],
         }
-        .save_file_to(results.path(), "cpu0.MemtrackArtifact.msgpack")
+        .save_file_to(results.path(), "cpu0.MemtrackArtifactV2.msgpack")
         .unwrap();
 
         let mappings = read_mappings(results.path()).unwrap();
@@ -614,7 +616,7 @@ mod tests {
         artifact.encode_to_writer(&mut encoded).unwrap();
 
         assert_eq!(
-            read_mappings_from_artifact(&encoded).unwrap(),
+            read_mappings_from_artifact(MemtrackFormat::V2, &encoded).unwrap(),
             vec![
                 ProcessMapping {
                     pid: 7,
@@ -861,7 +863,7 @@ mod tests {
         let artifact = MemtrackArtifact { events };
         let mut encoded = Vec::new();
         artifact.encode_to_writer(&mut encoded).unwrap();
-        read_mappings_from_artifact(&encoded).unwrap()
+        read_mappings_from_artifact(MemtrackFormat::V2, &encoded).unwrap()
     }
 
     fn mapping_summary(mappings: &[ProcessMapping]) -> Vec<(pid_t, &str, u64)> {

@@ -9,7 +9,7 @@ use divan::counter::{BytesCount, ItemsCount};
 use rand::rngs::StdRng;
 use rand::{Rng, SeedableRng};
 use runner_shared::artifacts::{
-    MemtrackArtifact, MemtrackEvent, MemtrackEventKind, StackRecord, encode_events,
+    MemtrackEvent, MemtrackEventKind, MemtrackFormat, StackRecord, encode_events,
 };
 use runner_shared::measurement_mode::MeasurementMode;
 use runner_shared::runtime_env::RUNNER_MODE_ENV;
@@ -71,7 +71,8 @@ fn bench(bencher: Bencher, n: usize, payload: Payload) {
     let artifact = unsafe { memmap2::Mmap::map(&file) }.unwrap();
 
     let find = || {
-        MemtrackArtifact::decode_module_events(&artifact)
+        MemtrackFormat::V2
+            .decode_module_events(&artifact)
             .unwrap()
             .len()
     };
