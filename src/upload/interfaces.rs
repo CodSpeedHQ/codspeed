@@ -55,6 +55,13 @@ pub struct Runner {
     /// byte-identical to legacy runs that predate this field.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub exclude_allocations: bool,
+    /// Whether Simulation recorded each thread and subprocess separately. Changes
+    /// the measured cost: runs with different values are not comparable.
+    ///
+    /// Skipped when `false` so runs without it stay byte-identical to legacy runs
+    /// that predate this field.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub simulation_track_subprocess: bool,
     /// Configuration of the CodSpeed Macro Runner executing the job, as the JSON object the
     /// machine writes to `/etc/codspeed/macro-runner-config.json`. Forwarded as is.
     #[serde(skip_serializing_if = "Option::is_none")]
