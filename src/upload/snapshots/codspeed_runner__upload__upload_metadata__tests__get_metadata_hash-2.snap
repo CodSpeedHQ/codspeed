@@ -4,7 +4,7 @@ expression: upload_metadata
 ---
 {
   "repositoryProvider": "GITHUB",
-  "version": 12,
+  "version": 13,
   "tokenless": true,
   "profileArchiveMetadata": {
     "encoding": "gzip",
@@ -52,6 +52,7 @@ expression: upload_metadata
   "runEnvironment": "GITHUB_ACTIONS",
   "runPart": {
     "runId": "7044765741",
+    "runAttempt": 2,
     "runPartId": "benchmarks_3.2.2",
     "jobName": "codspeed",
     "metadata": {

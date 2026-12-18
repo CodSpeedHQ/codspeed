@@ -81,6 +81,7 @@ mod tests {
             },
             run_part: Some(RunPart {
                 run_id: "7044765741".into(),
+                run_attempt: Some(2),
                 run_part_id: "benchmarks_3.2.2".into(),
                 job_name: "codspeed".into(),
                 metadata: BTreeMap::from([
@@ -95,7 +96,7 @@ mod tests {
             hash,
             // Caution: when changing this value, we need to ensure that
             // the related backend snapshot remains the same
-            @"cd04217a89681d057c73e78a651ac8e7dba5f01133679df0637f4f68022d0223"
+            @"833148bcb8a4f0bcefd525af3b7ffe5c13d1546c5a07ec0462933ad0bafb9c2d"
         );
         assert_json_snapshot!(upload_metadata);
     }
@@ -182,6 +183,7 @@ mod tests {
             },
             run_part: Some(RunPart {
                 run_id: "e0878123-c467-4191-994b-8560d8a7424e".into(),
+                run_attempt: None,
                 run_part_id: "valgrind".into(),
                 job_name: "local-job".into(),
                 metadata: BTreeMap::new(),
@@ -193,7 +195,7 @@ mod tests {
             hash,
             // Caution: when changing this value, we need to ensure that
             // the related backend snapshot remains the same
-            @"c3b2c0af52a3416543c2f9696aa4c12013027d6e190386d5b0babf9fd895bbc7"
+            @"00db35a31f89fb1c40342482dd428d657d5816ac3c7eb691b2ea64f17bafee26"
         );
         assert_json_snapshot!(upload_metadata);
     }
