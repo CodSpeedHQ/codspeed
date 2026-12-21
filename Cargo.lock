@@ -698,7 +698,7 @@ dependencies = [
 
 [[package]]
 name = "codspeed-runner"
-version = "5.8.3"
+version = "5.8.4-alpha.1"
 dependencies = [
  "addr2line",
  "anyhow",
