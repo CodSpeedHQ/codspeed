@@ -52,6 +52,7 @@ mod tests {
                 instruments: vec![InstrumentName::MongoDB],
                 executor: ExecutorName::Valgrind,
                 exclude_allocations: false,
+                simulation_track_subprocess: false,
                 macro_runner_config: json!({
                     "macroAgentVersion": "0.4.0",
                     "hostImageName": "packer-ubuntu24-x86-post-20261120093416",
@@ -113,6 +114,7 @@ mod tests {
             instruments: instruments.get_active_instrument_names(),
             executor: get_executor_from_mode(&RunnerMode::Telemetry, None).name(),
             exclude_allocations: false,
+            simulation_track_subprocess: false,
             macro_runner_config: None,
             system_info: SystemInfo::test(),
         };
@@ -141,6 +143,7 @@ mod tests {
                 instruments: vec![],
                 executor: ExecutorName::Valgrind,
                 exclude_allocations: false,
+                simulation_track_subprocess: false,
                 macro_runner_config: None,
                 system_info: SystemInfo {
                     os: crate::system::SupportedOs::Linux(
