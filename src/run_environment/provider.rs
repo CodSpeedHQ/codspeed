@@ -200,12 +200,23 @@ fn get_commit_hash_default_impl(repository_root_path: &str) -> Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::run_environment::test_repository::create_git_repo;
 
     #[test]
     fn test_get_commit_hash() {
         let commit_hash = get_commit_hash_default_impl(env!("CARGO_MANIFEST_DIR")).unwrap();
         // ensure that the commit hash is correct, thus it has 40 characters
         assert_eq!(commit_hash.len(), 40);
+    }
+
+    #[test]
+    fn test_get_commit_hash_of_sha256_repository() {
+        let dir = tempfile::tempdir().unwrap();
+        let head = create_git_repo(dir.path(), "sha256", "git@github.com:owner/repo.git");
+        assert_eq!(head.len(), 64);
+
+        let commit_hash = get_commit_hash_default_impl(dir.path().to_str().unwrap()).unwrap();
+        assert_eq!(commit_hash, head);
     }
 
     #[test]
