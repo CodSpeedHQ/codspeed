@@ -100,32 +100,57 @@ static __always_inline void fnv64_hash_chunk(__u64 lanes[4], const __u64* words)
     }
 }
 
-/* Copy the user stack at sp in STACK_COPY_CHUNK reads, stopping at the first
- * unreadable chunk. Returns the bytes copied, a multiple of STACK_COPY_CHUNK.
- * The loop is bounded by stack_copy_budget (a frozen rodata constant) so every
- * write into the reservation is provably in range. */
-static __always_inline __u32 copy_user_stack(__u8* bytes, __u64 sp) {
-    __u32 got = 0;
-#pragma clang loop unroll(disable)
-    for (__u32 off = 0; off + STACK_COPY_CHUNK <= stack_copy_budget; off += STACK_COPY_CHUNK) {
-        if (bpf_probe_read_user(bytes + off, STACK_COPY_CHUNK, (void*)(sp + off)) != 0) {
-            break;
-        }
-        got = off + STACK_COPY_CHUNK;
+struct stack_copy_ctx {
+    __u8* bytes;
+    __u64 sp;
+    __u32 got;
+};
+
+/* bpf_loop callback: copy chunk `index`, stopping at the first unreadable one.
+ * The verifier checks a callback body once instead of once per iteration, so
+ * its cost does not grow with stack_copy_budget. The bound check keeps every
+ * write inside the reservation. */
+static long copy_stack_chunk(__u64 index, void* data) {
+    struct stack_copy_ctx* ctx = data;
+    __u64 off = index * STACK_COPY_CHUNK;
+    if (off > stack_copy_budget - STACK_COPY_CHUNK) {
+        return 1;
     }
-    return got;
+    if (bpf_probe_read_user(ctx->bytes + off, STACK_COPY_CHUNK, (void*)(ctx->sp + off)) != 0) {
+        return 1;
+    }
+    ctx->got = off + STACK_COPY_CHUNK;
+    return 0;
 }
 
-/* Hash the first len bytes, one chunk at a time. The loop has the same budget
- * bound as the copy so the verifier accepts the reads; len ends it early. */
-static __always_inline void hash_stack_bytes(__u64 lanes[4], const __u8* bytes, __u32 len) {
-#pragma clang loop unroll(disable)
-    for (__u32 off = 0; off + STACK_COPY_CHUNK <= stack_copy_budget; off += STACK_COPY_CHUNK) {
-        if (off >= len) {
-            break;
-        }
-        fnv64_hash_chunk(lanes, (const __u64*)(bytes + off));
+/* Copy the user stack at sp in STACK_COPY_CHUNK reads, stopping at the first
+ * unreadable chunk. Returns the bytes copied, a multiple of STACK_COPY_CHUNK. */
+static __always_inline __u32 copy_user_stack(__u8* bytes, __u64 sp) {
+    struct stack_copy_ctx ctx = {.bytes = bytes, .sp = sp, .got = 0};
+    bpf_loop(stack_copy_budget / STACK_COPY_CHUNK, copy_stack_chunk, &ctx, 0);
+    return ctx.got;
+}
+
+struct stack_hash_ctx {
+    __u64* lanes;
+    const __u8* bytes;
+    __u32 len;
+};
+
+/* bpf_loop callback: hash chunk `index` of the first len bytes. */
+static long hash_stack_chunk(__u64 index, void* data) {
+    struct stack_hash_ctx* ctx = data;
+    __u64 off = index * STACK_COPY_CHUNK;
+    if (off >= ctx->len || off > stack_copy_budget - STACK_COPY_CHUNK) {
+        return 1;
     }
+    fnv64_hash_chunk(ctx->lanes, (const __u64*)(ctx->bytes + off));
+    return 0;
+}
+
+static __always_inline void hash_stack_bytes(__u64 lanes[4], const __u8* bytes, __u32 len) {
+    struct stack_hash_ctx ctx = {.lanes = lanes, .bytes = bytes, .len = len};
+    bpf_loop(len / STACK_COPY_CHUNK, hash_stack_chunk, &ctx, 0);
 }
 
 #if defined(__TARGET_ARCH_x86)
