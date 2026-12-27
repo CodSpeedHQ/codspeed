@@ -414,6 +414,7 @@ impl LocalProviderApiClient for CodSpeedAPIClient {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::run_environment::test_repository::create_git_repo;
 
     #[test]
     fn fake_commit_hash_ref() {
@@ -421,32 +422,7 @@ mod tests {
     }
 
     fn create_git_repo_with_remote(dir: &std::path::Path, remote_url: &str) -> String {
-        std::process::Command::new("git")
-            .args(["init", "-b", "main"])
-            .current_dir(dir)
-            .output()
-            .unwrap();
-        std::process::Command::new("git")
-            .args(["config", "user.email", "test@test.com"])
-            .current_dir(dir)
-            .output()
-            .unwrap();
-        std::process::Command::new("git")
-            .args(["config", "user.name", "Test"])
-            .current_dir(dir)
-            .output()
-            .unwrap();
-        std::process::Command::new("git")
-            .args(["remote", "add", "origin", remote_url])
-            .current_dir(dir)
-            .output()
-            .unwrap();
-        std::process::Command::new("git")
-            .args(["commit", "--allow-empty", "-m", "init"])
-            .current_dir(dir)
-            .output()
-            .unwrap();
-
+        create_git_repo(dir, "sha1", remote_url);
         format!("{}/", dir.to_string_lossy())
     }
 
@@ -571,6 +547,25 @@ mod tests {
             ".repositoryRootPath" => "[root_path]",
         });
         insta::assert_json_snapshot!(run_part);
+    }
+
+    #[tokio::test]
+    async fn test_new_in_sha256_repository() {
+        let dir = tempfile::tempdir().unwrap();
+        let head = create_git_repo(dir.path(), "sha256", "git@github.com:my-owner/my-repo.git");
+        assert_eq!(head.len(), 64);
+        let root_path = format!("{}/", dir.path().to_string_lossy());
+
+        let config = OrchestratorConfig::test();
+        let provider =
+            build_provider_for_test(&config, &MockApiClientRepoFound::new(), &root_path).await;
+
+        let metadata = provider.get_run_environment_metadata().unwrap();
+        assert_eq!(metadata.owner, "my-owner");
+        assert_eq!(metadata.repository, "my-repo");
+        assert_eq!(metadata.ref_, head);
+        assert_eq!(metadata.head_ref.as_deref(), Some("main"));
+        assert_eq!(provider.get_commit_hash(&root_path).unwrap(), head);
     }
 
     #[tokio::test]

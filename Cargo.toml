@@ -46,7 +46,7 @@ async-compression = { version = "0.4.42", features = ["tokio", "gzip"] }
 schemars = "1.2.1"
 simplelog = { version = "0.12.2", default-features = false, features = ["termcolor"] }
 tempfile = { workspace = true }
-git2 = "0.21"
+git2 = "0.22"
 nestify = "0.3.3"
 gql_client = { git = "https://github.com/CodSpeedHQ/gql-client-rs", rev = "27c6793eede6d7c311b8e9afc4f56c48982c0077" }
 serde_yaml = "0.9.34"

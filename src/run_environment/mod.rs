@@ -22,6 +22,8 @@ mod circleci;
 mod github_actions;
 mod gitlab_ci;
 mod local;
+#[cfg(test)]
+mod test_repository;
 
 /// Detect the run environment from the process environment, without any configuration.
 pub fn detect() -> RunEnvironment {

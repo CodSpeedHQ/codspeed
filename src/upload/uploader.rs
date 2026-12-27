@@ -117,7 +117,7 @@ async fn retrieve_upload_data(
                 let status = response.status();
                 let text = response.text().await?;
                 let mut error_message = serde_json::from_str::<UploadError>(&text)
-                    .map(|body| body.error)
+                    .map(|body| body.to_string())
                     .unwrap_or(text);
                 if status == StatusCode::UNAUTHORIZED {
                     let run_environment = &upload_metadata.run_environment;

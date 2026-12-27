@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
@@ -92,11 +93,96 @@ pub struct PresignedRequest {
 #[serde(rename_all = "camelCase")]
 pub struct UploadError {
     pub error: String,
+    /// Upload metadata fields that the API refused
+    #[serde(default)]
+    pub details: Vec<InvalidField>,
+}
+
+#[derive(Deserialize, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct InvalidField {
+    pub property: String,
+    /// Reasons the field was refused, by name of the failed check
+    #[serde(default)]
+    pub constraints: BTreeMap<String, String>,
+    /// Invalid fields of a nested object, or items of a list
+    #[serde(default)]
+    pub children: Vec<InvalidField>,
+}
+
+impl InvalidField {
+    /// Writes one line per reason, prefixed with the path of the field, such as `runner.name`.
+    fn write_reasons(&self, parent_path: &str, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let path = format!("{parent_path}{}", self.property);
+        for reason in self.constraints.values() {
+            write!(f, "\n     - {path}: {reason}")?;
+        }
+        let children_parent_path = format!("{path}.");
+        self.children
+            .iter()
+            .try_for_each(|child| child.write_reasons(&children_parent_path, f))
+    }
+}
+
+impl fmt::Display for UploadError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.error)?;
+        self.details
+            .iter()
+            .try_for_each(|field| field.write_reasons("", f))
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn upload_error_names_each_invalid_field() {
+        let error: UploadError = serde_json::from_str(
+            r#"{
+                "error": "Invalid profile metadata",
+                "details": [
+                    {
+                        "target": { "commitHash": "abc" },
+                        "value": "abc",
+                        "property": "commitHash",
+                        "children": [],
+                        "constraints": {
+                            "isLength": "commitHash must be longer than or equal to 40 characters"
+                        }
+                    },
+                    {
+                        "target": { "runner": { "name": "" } },
+                        "value": { "name": "" },
+                        "property": "runner",
+                        "children": [
+                            {
+                                "target": { "name": "" },
+                                "value": "",
+                                "property": "name",
+                                "children": [],
+                                "constraints": { "isNotEmpty": "name should not be empty" }
+                            }
+                        ]
+                    }
+                ]
+            }"#,
+        )
+        .unwrap();
+
+        insta::assert_snapshot!(error, @r"
+        Invalid profile metadata
+             - commitHash: commitHash must be longer than or equal to 40 characters
+             - runner.name: name should not be empty
+        ");
+    }
+
+    #[test]
+    fn upload_error_without_details_is_the_error_message() {
+        let error: UploadError = serde_json::from_str(r#"{ "error": "Missing API key" }"#).unwrap();
+        assert_eq!(error.to_string(), "Missing API key");
+    }
 
     #[test]
     fn parses_multipart_upload_response() {

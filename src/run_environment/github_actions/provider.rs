@@ -407,6 +407,7 @@ mod tests {
     use temp_env::{with_var, with_vars};
 
     use crate::VERSION;
+    use crate::run_environment::test_repository::{create_git_repo, detach_head};
 
     use super::*;
 
@@ -858,6 +859,37 @@ mod tests {
                 "#);
             },
         )
+    }
+
+    #[test]
+    fn test_get_commit_hash_of_sha256_repository() {
+        let dir = tempfile::tempdir().unwrap();
+        let head = create_git_repo(dir.path(), "sha256", "git@github.com:owner/repository.git");
+        assert_eq!(head.len(), 64);
+        detach_head(dir.path());
+
+        let repository_root_path = dir.path().to_string_lossy().to_string();
+        let github_actions_provider = GitHubActionsProvider {
+            owner: "owner".into(),
+            repository: "repository".into(),
+            ref_: "refs/pull/22/merge".into(),
+            head_ref: Some("my-branch".into()),
+            base_ref: Some("main".into()),
+            sender: None,
+            run_id: "123789".into(),
+            run_attempt: None,
+            job_name: "my_job".into(),
+            event: RunEvent::PullRequest,
+            repository_root_path: repository_root_path.clone(),
+            is_head_repo_fork: false,
+            is_repository_private: false,
+            oidc_config: None,
+        };
+
+        let commit_hash = github_actions_provider
+            .get_commit_hash(&repository_root_path)
+            .unwrap();
+        assert_eq!(commit_hash, head);
     }
 
     #[test]
