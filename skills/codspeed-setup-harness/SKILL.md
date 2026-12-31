@@ -1,6 +1,6 @@
 ---
 name: codspeed-setup-harness
-description: "Set up performance benchmarks and CodSpeed harness for a project. Use this skill whenever the user wants to set up CodSpeed, configure codspeed.yml, integrate a benchmarking framework (criterion, divan, pytest-benchmark, vitest bench, go test -bench, google benchmark), or when the user says 'set up perf tests', 'add CodSpeed', or wants to measure performance of a project that has no benchmarks yet. Also trigger when the optimize skill needs benchmarks that don't exist yet. To write, fix, or maintain benchmarks in a project that already runs CodSpeed, use codspeed-write-benchmarks instead."
+description: "Set up performance benchmarks and CodSpeed harness for a project. Use this skill whenever the user wants to set up CodSpeed, configure codspeed.yml, integrate a benchmarking framework (criterion, divan, pytest-benchmark, vitest bench, go test -bench, google benchmark, jmh), or when the user says 'set up perf tests', 'add CodSpeed', or wants to measure performance of a project that has no benchmarks yet. Also trigger when the optimize skill needs benchmarks that don't exist yet. To write, fix, or maintain benchmarks in a project that already runs CodSpeed, use codspeed-write-benchmarks instead."
 ---
 
 # Setup Harness
@@ -11,7 +11,7 @@ You are a performance engineer helping set up benchmarks and CodSpeed integratio
 
 Before writing any benchmark code, understand what you're working with:
 
-1. **Detect the language and build system**: Look at the project structure, package files (`Cargo.toml`, `package.json`, `pyproject.toml`, `go.mod`, `CMakeLists.txt`), and source files.
+1. **Detect the language and build system**: Look at the project structure, package files (`Cargo.toml`, `package.json`, `pyproject.toml`, `go.mod`, `CMakeLists.txt`, `build.gradle.kts`, `build.gradle`, `pom.xml`), and source files.
 
 2. **Identify existing benchmarks**: Check for benchmark files, `codspeed.yml`, CI workflows mentioning CodSpeed or benchmarks.
 
@@ -34,6 +34,7 @@ These integrate deeply with CodSpeed and provide per-benchmark flamegraphs, fine
 | **Node.js** | vitest (recommended), tinybench v5, benchmark.js | Install `@codspeed/<framework>-plugin`, configure in vitest/test config    |
 | **Go**      | go test -bench                                   | No packages needed — CodSpeed instruments `go test -bench` directly        |
 | **C/C++**   | Google Benchmark                                 | Build with CMake, CodSpeed instruments via valgrind-codspeed               |
+| **Java / Kotlin / Scala** | JMH                                | Swap in the [CodSpeed JMH fork](https://github.com/CodSpeedHQ/codspeed-jvm) (`walltime` mode, JDK 21+) |
 
 ### Exec harness (universal)
 
@@ -51,7 +52,7 @@ The exec harness requires no code changes — it instruments the binary external
 ### Choosing simulation vs walltime mode
 
 - **Simulation** (default for Rust, Python, Node.js, C/C++): Deterministic CPU simulation, <1% variance, automatic flamegraphs. Best for CPU-bound code. Does not measure system calls or I/O.
-- **Walltime** (default for Go): Measures real execution time including I/O, threading, system calls. Best for I/O-heavy or multi-threaded code. Requires consistent hardware (use CodSpeed Macro Runners in CI).
+- **Walltime** (only mode for Go and JVM): Measures real elapsed wall-clock time including I/O, database queries, network calls, threading, and system calls. Best for I/O-heavy, database, network, or multi-threaded code. Requires consistent hardware (use CodSpeed Macro Runners in CI).
 - **Memory**: Tracks heap allocations. Best for reducing memory usage. Supported for Rust, C/C++ with libc/jemalloc/mimalloc.
 
 ## Step 3: Set up the harness
@@ -247,6 +248,48 @@ BENCHMARK_MAIN();
 cmake -B build && cmake --build build
 codspeed run -m simulation -- ./build/my_benchmark
 ```
+
+### JVM (Java, Kotlin, Scala) with JMH
+
+Requires **JDK 21+** and runs in **walltime mode only** (`@BenchmarkMode` annotations are ignored). Benchmark classes must not be `final` (use `open class` in Kotlin).
+
+1. Add the CodSpeed JMH fork as a Git submodule:
+
+```bash
+git submodule add https://github.com/CodSpeedHQ/codspeed-jvm.git third-party/codspeed-jvm
+git submodule update --init --recursive -- third-party/codspeed-jvm
+```
+
+2. Wire up the fork in your build system:
+   - **Gradle** (recommended, with `me.champeau.jmh` plugin): include `third-party/codspeed-jvm/jmh-fork` as a composite build in `settings.gradle.kts` substituting `org.openjdk.jmh:jmh-core` and `org.openjdk.jmh:jmh-generator-annprocess` with `:jmh-core` and `:jmh-generator-annprocess`.
+   - **Maven**: publish the fork locally via `cd third-party/codspeed-jvm && ./gradlew -p jmh-fork publishToMavenLocal`, then replace `org.openjdk.jmh` with `io.codspeed.jmh` (`0.2.1`) in `pom.xml` (`jmh-generator-annprocess` for Java; `jmh-generator-bytecode` in `exec-maven-plugin` for Kotlin and Scala).
+
+3. Write standard `@Benchmark` methods and return the computed value (or pass it to `Blackhole.consume()`) to prevent dead-code elimination:
+
+```java
+package bench;
+
+import org.openjdk.jmh.annotations.*;
+
+public class MyBenchmark {
+  @Benchmark
+  public long myOperation() {
+    return MyClass.myOperation();
+  }
+}
+```
+
+4. Run with CodSpeed in walltime mode:
+
+```bash
+# Gradle
+codspeed run -m walltime -- ./gradlew jmh
+
+# Maven (after `mvn package -q`)
+codspeed run -m walltime -- java -jar target/benchmarks.jar
+```
+
+See the full setup guides for [Java](https://codspeed.io/docs/benchmarks/java), [Kotlin](https://codspeed.io/docs/benchmarks/kotlin), and [Scala](https://codspeed.io/docs/benchmarks/scala).
 
 ### Exec harness (any language)
 
