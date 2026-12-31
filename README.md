@@ -39,6 +39,7 @@
 # Key features
 
 - 🎯 **<1% variance** in measurements using CPU simulation - no more flaky benchmarks.
+- ⏱️ **Walltime on bare-metal Macro Runners** to measure real elapsed time including I/O, database queries, and network calls.
 - 🔥 **Differential flamegraphs** to pinpoint exactly what got slower, commit by commit.
 - 💬 **PR comments & status checks** showing performance impact directly in your workflow.
 - 🛡️ **Merge protection** to block PRs that degrade performance beyond your threshold.
@@ -184,9 +185,9 @@ codspeed exec --mode memory -- ./my-binary
 
 ### Walltime
 
-Measures real-world execution time including I/O, system calls, and multi-threading effects.
+Measures real-world elapsed wall-clock time including I/O, database queries, network calls, system calls, and multi-threading.
 
-**Best for:** API tests, I/O-heavy workloads, multi-threaded applications
+**Best for:** API tests, database and network workloads, I/O-heavy workloads, multi-threaded applications
 
 ```bash
 codspeed exec --mode walltime -- ./my-api-test
@@ -194,7 +195,7 @@ codspeed exec --mode walltime -- ./my-api-test
 
 > [!WARNING]
 > Using the `walltime` mode on traditional VMs/Hosted Runners will lead to inconsistent data. For the best results, we recommend using CodSpeed Hosted Macro Runners, which are fine-tuned for performance measurement consistency.
-> Check out the [Walltime Instrument Documentation](https://docs.codspeed.io/instruments/walltime/) for more details.
+> Check out the [Walltime Instrument Documentation](https://codspeed.io/docs/instruments/walltime) for more details.
 
 > [!TIP]
 > For detailed information on each instrument, see the [Instruments documentation](https://codspeed.io/docs/instruments).
